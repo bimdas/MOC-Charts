@@ -14,9 +14,11 @@
 
 import { Component, createMemo, createSignal } from 'solid-js'
 
-import { OverlayCreate, OverlayMode } from 'klinecharts'
+import { Overlay, OverlayCreate, OverlayMode } from 'klinecharts'
 
 import { List } from '../../component'
+import { positionTools } from '../../extension/position'
+import i18n from '../../i18n'
 import {
   createSingleLineOptions, createMoreLineOptions,
   createPolygonOptions, createFibonacciOptions, createWaveOptions,
@@ -26,14 +28,34 @@ import {
 
 export interface DrawingBarProps {
   locale: string
+  drawingOptions: Pick<Overlay, 'mode' | 'lock' | 'visible'>
+  activeDrawingName?: string
   onDrawingItemClick: (overlay: OverlayCreate) => void
-  onModeChange: (mode: string) => void,
+  onModeChange: (mode: OverlayMode) => void,
   onLockChange: (lock: boolean) => void
   onVisibleChange: (visible: boolean) => void
   onRemoveClick: (groupId: string) => void
 }
 
-const GROUP_ID = 'drawing_tools'
+const PositionIcon: Component<{ direction?: 1 | -1 }> = props => (
+  <svg class="position-tool-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+    stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="4" cy="5" r="1.7" />
+    <circle cx="4" cy="19" r="1.7" />
+    <path d="M5.7 5H20M5.7 19H20" />
+    {props.direction === undefined
+      ? <path d="M7.5 12H17m3 0 1.5 1.5L23 12" />
+      : <>
+        <path d="M7.5 12H10M17 12H20" />
+        <path class={props.direction === 1 ? 'position-long' : 'position-short'}
+          d={props.direction === 1
+            ? 'M12 9.4v5.2h3.1'
+            : 'M15.3 9.4h-2.1a1.3 1.3 0 0 0 0 2.6h.8a1.3 1.3 0 0 1 0 2.6h-2.1'} />
+      </>}
+  </svg>
+)
+
+export const DRAWING_GROUP_ID = 'drawing_tools'
 
 const DrawingBar: Component<DrawingBarProps> = props => {
   const [singleLineIcon, setSingleLineIcon] = createSignal('segment')
@@ -43,11 +65,9 @@ const DrawingBar: Component<DrawingBarProps> = props => {
   const [waveIcon, setWaveIcon] = createSignal('xabcd')
 
   const [modeIcon, setModeIcon] = createSignal('weak_magnet')
-  const [mode, setMode] = createSignal('normal')
-
-  const [lock, setLock] = createSignal(false)
-
-  const [visible, setVisible] = createSignal(true)
+  const mode = () => props.drawingOptions.mode
+  const lock = () => props.drawingOptions.lock
+  const visible = () => props.drawingOptions.visible
 
   const [popoverKey, setPopoverKey] = createSignal('')
 
@@ -71,12 +91,17 @@ const DrawingBar: Component<DrawingBarProps> = props => {
           <div
             class="item"
             tabIndex={0}
-            onBlur={() => { setPopoverKey('') }}>
-            <span
-              style="width:32px;height:32px"
-              onClick={() => { props.onDrawingItemClick({ groupId: GROUP_ID, name: item.icon, visible: visible(), lock: lock(), mode: mode() as OverlayMode }) }}>
+            onFocusOut={event => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPopoverKey('')
+            }}>
+            <button
+              type="button"
+              class="drawing-tool"
+              title={item.list.find(option => option.key === item.icon)?.text as string | undefined}
+              aria-pressed={props.activeDrawingName === item.icon}
+              onClick={() => { props.onDrawingItemClick({ groupId: DRAWING_GROUP_ID, name: item.icon, visible: visible(), lock: lock(), mode: mode() as OverlayMode }) }}>
               <Icon name={item.icon} />
-            </span>
+            </button>
             <div
               class="icon-arrow"
               onClick={() => {
@@ -100,7 +125,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
                       <li
                         onClick={() => {
                           item.setter(data.key)
-                          props.onDrawingItemClick({ name: data.key, lock: lock(), mode: mode() as OverlayMode })
+                          props.onDrawingItemClick({ groupId: DRAWING_GROUP_ID, name: data.key, lock: lock(), mode: mode() as OverlayMode })
                           setPopoverKey('')
                         }}>
                         <Icon name={data.key}/>
@@ -115,12 +140,56 @@ const DrawingBar: Component<DrawingBarProps> = props => {
         ))
       }
       <div
+        class="item position-tools"
+        onFocusOut={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPopoverKey('')
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && popoverKey() === 'position') {
+            event.currentTarget.querySelector('button')?.focus()
+            setPopoverKey('')
+            event.stopPropagation()
+          }
+        }}>
+        <button
+          type="button"
+          class="drawing-tool position-tools-toggle"
+          title="Position tools"
+          aria-label="Position tools"
+          aria-expanded={popoverKey() === 'position'}
+          aria-pressed={positionTools.some(tool => tool.name === props.activeDrawingName)}
+          onClick={() => setPopoverKey(popoverKey() === 'position' ? '' : 'position')}>
+          <PositionIcon />
+        </button>
+        {popoverKey() === 'position' && (
+          <List class="list position-tools-list">
+            {positionTools.map(tool => (
+              <li>
+                <button type="button" onClick={() => {
+                  props.onDrawingItemClick({
+                    name: tool.name, paneId: 'candle_pane', groupId: DRAWING_GROUP_ID,
+                    visible: visible(), lock: lock(), mode: mode()
+                  })
+                  setPopoverKey('')
+                }}>
+                  <PositionIcon direction={tool.direction} />
+                  {tool.label}
+                </button>
+              </li>
+            ))}
+          </List>
+        )}
+      </div>
+      <div
         class="item">
-        <span
-          style="width:32px;height:32px"
+        <button
+          type="button"
+          class="drawing-tool"
+          title={i18n('ruler', props.locale)}
+          aria-pressed={props.activeDrawingName === 'ruler'}
           onClick={() => { props.onDrawingItemClick({ name: 'ruler', lock: lock(), mode: mode() as OverlayMode }) }}>
           <Icon name="ruler" />
-        </span>
+        </button>
       </div>
       <span class="split-line"/>
       <div
@@ -134,8 +203,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
             if (mode() !== 'normal') {
               currentMode = 'normal'
             }
-            setMode(currentMode)
-            props.onModeChange(currentMode)
+            props.onModeChange(currentMode as OverlayMode)
           }}>
           {
             modeIcon() === 'weak_magnet'
@@ -166,8 +234,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
                   <li
                     onClick={() => {
                       setModeIcon(data.key)
-                      setMode(data.key)
-                      props.onModeChange(data.key)
+                      props.onModeChange(data.key as OverlayMode)
                       setPopoverKey('')
                     }}>
                     <Icon name={data.key}/>
@@ -183,11 +250,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
         class="item">
         <span
           style="width:32px;height:32px"
-          onClick={() => {
-            const currentLock = !lock()
-            setLock(currentLock)
-            props.onLockChange(currentLock)
-          }}>
+          onClick={() => { props.onLockChange(!lock()) }}>
           {
             lock() ? <Icon name="lock"/> : <Icon name="unlock" />
           }
@@ -197,11 +260,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
         class="item">
         <span
           style="width:32px;height:32px"
-          onClick={() => {
-            const v = !visible()
-            setVisible(v)
-            props.onVisibleChange(v)
-          }}>
+          onClick={() => { props.onVisibleChange(!visible()) }}>
           {
             visible() ? <Icon name="visible" /> : <Icon name="invisible" />
           }
@@ -212,7 +271,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
         class="item">
         <span
           style="width:32px;height:32px"
-          onClick={() => { props.onRemoveClick(GROUP_ID) }}>
+          onClick={() => { props.onRemoveClick(DRAWING_GROUP_ID) }}>
           <Icon name="remove" />
         </span>
       </div>

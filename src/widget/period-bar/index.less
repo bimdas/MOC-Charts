@@ -75,6 +75,7 @@
     flex-direction: row;
     align-items: center;
     justify-content: center;
+    white-space: nowrap;
     height: 100%;
     padding: 0 12px;
     border-right: solid 1px var(--klinecharts-pro-border-color);
@@ -91,5 +92,56 @@
   .period + .tools {
     border-left: solid 1px var(--klinecharts-pro-border-color);
     margin-left: 8px;
+  }
+  .drawing-history,
+  .selected-drawing-tools {
+    display: flex;
+    align-items: stretch;
+    flex: 0 0 auto;
+    height: 100%;
+    margin-left: 8px;
+    border-inline: solid 1px var(--klinecharts-pro-border-color);
+
+    button {
+      display: grid;
+      place-items: center;
+      width: 34px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--klinecharts-pro-text-color);
+      cursor: pointer;
+
+      &:not(:disabled):hover {
+        background-color: var(--klinecharts-pro-hover-background-color);
+        color: var(--klinecharts-pro-primary-color);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--klinecharts-pro-primary-color);
+        outline-offset: -2px;
+      }
+      &:disabled {
+        cursor: default;
+        opacity: 0.4;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+    }
+  }
+  .selected-drawing-tools {
+    margin-left: 0;
+    border-inline-start: 0;
+
+    button[aria-pressed='true'] {
+      color: var(--klinecharts-pro-primary-color);
+      background-color: var(--klinecharts-pro-selected-color);
+    }
   }
 }

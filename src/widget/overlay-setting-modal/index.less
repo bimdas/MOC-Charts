@@ -1,5 +1,39 @@
 @import (reference) '../../base.less';
 
+.@{prefix-cls}-position-settings {
+    form {
+        display: grid;
+        gap: 12px;
+        padding: 14px 16px 16px;
+    }
+
+    label {
+        display: grid;
+        grid-template-columns: 1fr minmax(0, 120px);
+        align-items: center;
+        gap: 8px;
+    }
+
+    input {
+        box-sizing: border-box;
+        min-width: 0;
+        border: 1px solid var(--klinecharts-pro-border-color);
+        border-radius: 4px;
+        background: var(--klinecharts-pro-background-color);
+        color: var(--klinecharts-pro-text-color);
+        padding: 6px 8px;
+        font: inherit;
+    }
+
+    .position-settings-error { color: #ff8792; }
+
+    .position-settings-buttons {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+    }
+}
+
 .@{prefix-cls}-overlay-setting-panel {
     position: fixed;
     top: 50%;

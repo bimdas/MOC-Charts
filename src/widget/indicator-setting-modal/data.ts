@@ -67,6 +67,21 @@ export default {
     { paramNameKey: 'EMA4', precision: 0, min: 1, styleKey: 'lines[3].color' },
     { paramNameKey: 'EMA5', precision: 0, min: 1, styleKey: 'lines[4].color' }
   ],
+  GUPPY: [
+    ...[3, 5, 8, 10, 12, 15].map((value, index) => ({
+      paramNameKey: `Trader EMA ${index + 1}`, precision: 0, min: 1, max: 1440, default: value
+    })),
+    ...[30, 35, 40, 45, 50, 60].map((value, index) => ({
+      paramNameKey: `Investor EMA ${index + 1}`, precision: 0, min: 1, max: 1440, default: value
+    })),
+    { paramNameKey: 'Anchor timeframe (0 = off)', precision: 0, min: 0, max: 1440, default: 0 },
+    { paramNameKey: 'Alert lookback', precision: 0, min: 0, max: 10000, default: 6 },
+    { paramNameKey: 'Trend-break arrows', toggle: true, default: 1 },
+    { paramNameKey: 'Swing arrows', toggle: true, default: 1 },
+    { paramNameKey: 'Require fast and slow alignment', toggle: true, default: 0 },
+    { paramNameKey: 'Re-arm swings on candle colour changes', toggle: true, default: 0 },
+    { paramNameKey: 'Filter signals with the 200 EMA', toggle: true, default: 0 }
+  ],
   MTM: [
     { paramNameKey: 'params_1', precision: 0, min: 1, default: 12 },
     { paramNameKey: 'params_2', precision: 0, min: 1, default: 6 }
@@ -101,6 +116,26 @@ export default {
     { paramNameKey: 'RSI3', precision: 0, min: 1, styleKey: 'lines[2].color' },
     { paramNameKey: 'RSI4', precision: 0, min: 1, styleKey: 'lines[3].color' },
     { paramNameKey: 'RSI5', precision: 0, min: 1, styleKey: 'lines[4].color' }
+  ],
+  STOCH_RSI: [
+    { paramNameKey: 'K', precision: 0, min: 1, default: 3 },
+    { paramNameKey: 'D', precision: 0, min: 1, default: 3 },
+    { paramNameKey: 'stoch_rsi_length_rsi', precision: 0, min: 1, default: 14 },
+    { paramNameKey: 'stoch_rsi_length_stoch', precision: 0, min: 1, default: 14 },
+    {
+      paramNameKey: 'stoch_rsi_source',
+      default: 'close',
+      options: [
+        { value: 'close', label: 'stoch_rsi_close' },
+        { value: 'open', label: 'stoch_rsi_open' },
+        { value: 'high', label: 'stoch_rsi_high' },
+        { value: 'low', label: 'stoch_rsi_low' },
+        { value: 'hl2', label: 'HL2' },
+        { value: 'hlc3', label: 'HLC3' },
+        { value: 'ohlc4', label: 'OHLC4' },
+        { value: 'hlcc4', label: 'HLCC4' }
+      ]
+    }
   ],
   SMA: [
     { paramNameKey: 'params_1', precision: 0, min: 1, default: 12 },

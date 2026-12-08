@@ -39,6 +39,7 @@ const IndicatorModal: Component<IndicatorModalProps> = props => {
 
   return (
     <Modal
+      class="klinecharts-pro-scrollable-indicator-modal"
       title={i18n('indicator', props.locale)}
       width={400}
       onClose={props.onClose}>
@@ -47,7 +48,7 @@ const IndicatorModal: Component<IndicatorModalProps> = props => {
         <li class="title">{i18n('main_indicator', props.locale)}</li>
         {
           [
-            'MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI'
+            'MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI', 'GUPPY'
           ].map(name => {
             const checked = props.mainIndicators.includes(name)
             return (
@@ -65,7 +66,7 @@ const IndicatorModal: Component<IndicatorModalProps> = props => {
         {
           [
             'MA', 'EMA', 'VOL', 'MACD', 'BOLL', 'KDJ',
-            'RSI', 'BIAS', 'BRAR', 'CCI', 'DMI',
+            'RSI', 'STOCH_RSI', 'BIAS', 'BRAR', 'CCI', 'DMI',
             'CR', 'PSY', 'DMA', 'TRIX', 'OBV',
             'VR', 'WR', 'MTM', 'EMV', 'SAR',
             'SMA', 'ROC', 'PVT', 'BBI', 'AO'

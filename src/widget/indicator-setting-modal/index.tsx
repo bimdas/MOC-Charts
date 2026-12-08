@@ -39,8 +39,9 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
 
   return (
     <Modal
-      title={props.params.indicatorName}
-      width={360}
+      class={props.params.indicatorName === 'GUPPY' ? 'klinecharts-pro-scrollable-indicator-modal' : undefined}
+      title={props.params.indicatorName === 'STOCH_RSI' ? i18n('stoch_rsi', props.locale) : props.params.indicatorName}
+      width={props.params.indicatorName === 'GUPPY' ? 390 : 360}
       buttons={[
         {
           type: 'confirm',
@@ -63,22 +64,42 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
         }
       ]}
       onClose={props.onClose}>
-      <div class="klinecharts-pro-indicator-setting-modal-content">
+      <div class={`klinecharts-pro-indicator-setting-modal-content${props.params.indicatorName === 'GUPPY' ? ' guppy-settings' : ''}`}>
         {
           getConfig(props.params.indicatorName).map((d, i) => {
+            const label = i18n(d.paramNameKey, props.locale)
+            const updateParam = (value: string | number) => setCalcParams(params => params.map((param, index) => index === i ? value : param))
+
             return (
               <>
-                <span >{i18n(d.paramNameKey, props.locale)}</span>
-                <Input
-                  style={{ width: '200px' }}
-                  value={calcParams()[i] ?? ''}
-                  precision={d.precision}
-                  min={d.min}
-                  onChange={value => {
-                    const params = utils.clone(calcParams())
-                    params[i] = value
-                    setCalcParams(params)
-                  }}/>
+                <span>{label}</span>
+                {d.options ? (
+                  <select
+                    class="indicator-setting-select"
+                    aria-label={label}
+                    value={calcParams()[i] ?? d.default}
+                    onChange={event => updateParam(event.currentTarget.value)}
+                  >
+                    {d.options.map(({ value, label }: { value: string, label: string }) => (
+                      <option value={value}>{i18n(label, props.locale)}</option>
+                    ))}
+                  </select>
+                ) : d.toggle ? (
+                  <input
+                    type="checkbox"
+                    aria-label={label}
+                    checked={calcParams()[i] === 1}
+                    onChange={event => updateParam(Number(event.currentTarget.checked))}
+                  />
+                ) : (
+                  <Input
+                    style={{ width: props.params.indicatorName === 'GUPPY' ? '80px' : '200px' }}
+                    value={calcParams()[i] ?? ''}
+                    precision={d.precision}
+                    min={d.min}
+                    max={d.max ?? Number.MAX_SAFE_INTEGER}
+                    onChange={updateParam}/>
+                )}
               </>
             )
           })

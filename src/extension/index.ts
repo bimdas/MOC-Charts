@@ -18,6 +18,7 @@ import abcd from './abcd'
 import xabcd from './xabcd'
 import ruler from './ruler'
 import segment from './segment'
+import positions from './position'
 
 const overlays = [
   arrow,
@@ -26,7 +27,8 @@ const overlays = [
   fibonacciSpeedResistanceFan, fibonacciExtension, gannBox,
   threeWaves, fiveWaves, eightWaves, anyWaves, abcd, xabcd,
   ruler,
-  segment
+  segment,
+  ...positions
 ]
 
 export default overlays

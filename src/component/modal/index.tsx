@@ -17,6 +17,7 @@ import { ParentComponent, ParentProps, JSX } from 'solid-js'
 import Button, { ButtonProps } from '../button'
 
 export interface ModalProps extends ParentProps {
+  class?: string
   width?: number
   title?: JSX.Element
   buttons?: ButtonProps[]
@@ -26,7 +27,7 @@ export interface ModalProps extends ParentProps {
 const Modal: ParentComponent<ModalProps> = (props) => {
   return (
     <div
-      class="klinecharts-pro-modal">
+      class={`klinecharts-pro-modal${props.class ? ` ${props.class}` : ''}`}>
       <div
         style={{ width: `${props.width ?? 400}px` }}
         class="inner">

@@ -14,31 +14,25 @@
 
 import { Component, createSignal, For, onMount, onCleanup, Show } from 'solid-js'
 
-import { utils, Overlay } from 'klinecharts'
+import { utils, Overlay, LineStyle } from 'klinecharts'
 
 import { Select } from '../../component'
 
-import {
-    defaultTrendLineExtendData,
-    getLastTrendLineSettings,
-    saveLastTrendLineSettings,
-    TrendLineExtendData
-} from '../../extension/segment'
-
-export {
-    defaultTrendLineExtendData,
-    getLastTrendLineSettings,
-    saveLastTrendLineSettings
-}
-export type { TrendLineExtendData }
+import { getLastLineSettings, getLineStyles, isEditableLine, saveLastLineSettings, TrendLineExtendData } from '../../extension/lineSettings'
+import { positionTool } from '../../extension/position'
 
 export interface OverlaySettingModalProps {
     locale: string
     overlay: Overlay<any>
+    defaultLineStyle?: LineStyle
     onClose: () => void
     onConfirm: (extendData: any, styles?: any) => void
     onLiveUpdate?: (extendData: any, styles?: any) => void
     onCancelRevert?: (initialExtendData: any, initialStyles?: any) => void
+}
+
+export function canEditDrawingSettings(name: string): boolean {
+    return name === 'fibonacciSegment' || isEditableLine(name) || !!positionTool(name)
 }
 
 export const defaultFibonacciExtendData = {
@@ -87,7 +81,8 @@ const PRESET_COLORS = [
 const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
     let panelRef: HTMLDivElement | undefined
 
-    const isTrendLine = () => props.overlay.name === 'segment'
+    const isLine = () => isEditableLine(props.overlay.name)
+    const canExtendLine = () => props.overlay.name === 'segment'
 
     // Snapshot original state on open for clean cancel / revert
     const initialOverlayExtend = utils.clone(props.overlay.extendData || {})
@@ -121,15 +116,17 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
 
     // ================= Trend Line State =================
     const initialTrendSettings = (): TrendLineExtendData => {
-        const last = getLastTrendLineSettings()
+        const last = canExtendLine() ? getLastLineSettings('segment') : props.defaultLineStyle
         const overlayExtend = props.overlay.extendData || {}
         const overlayLineStyles = props.overlay.styles?.line || {}
+        const lineStyle = overlayLineStyles.style === 'dashed' && overlayLineStyles.dashedValue?.[0] === 2
+            ? 'dotted' : overlayLineStyles.style
         return {
-            color: overlayLineStyles.color || overlayExtend.color || last.color || '#2962FF',
-            size: overlayLineStyles.size ?? overlayExtend.size ?? last.size ?? 2,
-            style: overlayLineStyles.style || overlayExtend.style || last.style || 'solid',
-            extendLeft: overlayExtend.extendLeft ?? last.extendLeft ?? false,
-            extendRight: overlayExtend.extendRight ?? last.extendRight ?? false
+            color: overlayLineStyles.color || overlayExtend.color || last?.color || '#2962FF',
+            size: overlayLineStyles.size ?? overlayExtend.size ?? last?.size ?? 2,
+            style: lineStyle || overlayExtend.style || last?.style || 'solid',
+            extendLeft: overlayExtend.extendLeft ?? (last && 'extendLeft' in last ? last.extendLeft : false),
+            extendRight: overlayExtend.extendRight ?? (last && 'extendRight' in last ? last.extendRight : false)
         }
     }
 
@@ -143,24 +140,12 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
     const updateTrendSettings = (updater: (prev: TrendLineExtendData) => TrendLineExtendData) => {
         const next = updater(trendSettings())
         setTrendSettings(next)
-        const styles = {
-            line: {
-                color: next.color,
-                size: next.size,
-                style: next.style === 'dotted' ? 'dashed' : next.style,
-                dashedValue: next.style === 'dotted' ? [2, 2] : [6, 4]
-            },
-            point: {
-                borderColor: next.color,
-                activeBorderColor: next.color
-            }
-        }
-        props.onLiveUpdate?.(next, styles)
+        props.onLiveUpdate?.(canExtendLine() ? next : initialOverlayExtend, getLineStyles(next))
     }
 
     // Load templates on mount
     onMount(() => {
-        if (isTrendLine()) {
+        if (isLine()) {
             try {
                 const saved = localStorage.getItem('klinecharts_trend_line_templates')
                 if (saved) {
@@ -188,20 +173,8 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
     // Confirm & Commit Trend Line
     const confirmTrendLine = () => {
         const current = trendSettings()
-        saveLastTrendLineSettings(current)
-        const styles = {
-            line: {
-                color: current.color,
-                size: current.size,
-                style: current.style === 'dotted' ? 'dashed' : current.style,
-                dashedValue: current.style === 'dotted' ? [2, 2] : [6, 4]
-            },
-            point: {
-                borderColor: current.color,
-                activeBorderColor: current.color
-            }
-        }
-        props.onConfirm(current, styles)
+        saveLastLineSettings(props.overlay.name, current)
+        props.onConfirm(canExtendLine() ? current : initialOverlayExtend, getLineStyles(current))
         props.onClose()
     }
 
@@ -227,7 +200,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
 
     const handleClickOutside = (e: MouseEvent) => {
         if (panelRef && !panelRef.contains(e.target as Node)) {
-            if (isTrendLine()) {
+            if (isLine()) {
                 confirmTrendLine()
             } else {
                 confirmFibonacci()
@@ -349,7 +322,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                 left: '50%',
                 transform: 'translate(-50%, -50%)',
                 'z-index': '9999',
-                width: isTrendLine() ? '300px' : '325px',
+                width: isLine() ? '300px' : '325px',
                 'background-color': '#1e222d',
                 border: '1px solid #2a2e39',
                 'border-radius': '10px',
@@ -376,7 +349,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
             >
                 <div class="header-title-container" style={{ display: 'flex', 'align-items': 'center', gap: '6px' }}>
                     <span class="panel-title" style={{ 'font-size': '13px', 'font-weight': '600', color: '#f0f3fa' }}>
-                        {isTrendLine() ? 'Trend Line Settings' : 'Fib Retracement Settings'}
+                        {isLine() ? (canExtendLine() ? 'Trend Line Settings' : 'Line Settings') : 'Fib Retracement Settings'}
                     </span>
                 </div>
                 <span
@@ -392,7 +365,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                     onMouseEnter={(e: any) => e.target.style.color = '#ffffff'}
                     onMouseLeave={(e: any) => e.target.style.color = '#787b86'}
                     onClick={() => {
-                        if (isTrendLine()) {
+                        if (isLine()) {
                             cancelTrendLine()
                         } else {
                             cancelFibonacci()
@@ -403,7 +376,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
             </div>
 
             {/* ================= TREND LINE BODY ================= */}
-            <Show when={isTrendLine()}>
+            <Show when={isLine()}>
                 <div
                     class="panel-trendline"
                     style={{
@@ -715,7 +688,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                     <div
                         class="trend-section"
                         style={{
-                            display: 'flex',
+                            display: canExtendLine() ? 'flex' : 'none',
                             'flex-direction': 'column',
                             gap: '6px',
                             'box-sizing': 'border-box'
@@ -1039,7 +1012,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
             </Show>
 
             {/* ================= FIBONACCI BODY ================= */}
-            <Show when={!isTrendLine()}>
+            <Show when={!isLine()}>
                 <div
                     class="panel-fibonacci"
                     style={{

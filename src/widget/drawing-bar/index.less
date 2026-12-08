@@ -95,4 +95,62 @@
     background-color: var(--klinecharts-pro-border-color);
     margin-top: @gap;
   }
+
+  .drawing-tool,
+  .position-tools-list button {
+    border: 0;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .position-tool-icon {
+    display: block;
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+  }
+
+  .drawing-tool {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 3px;
+
+    &:hover, &[aria-expanded='true'] {
+      background: var(--klinecharts-pro-hover-background-color);
+    }
+
+    &[aria-pressed='true'] {
+      background: var(--klinecharts-pro-selected-color);
+      color: var(--klinecharts-pro-primary-color);
+      fill: currentColor;
+      stroke: currentColor;
+
+      .icon-overlay:hover {
+        background: transparent;
+      }
+    }
+  }
+
+  .position-tools-toggle {
+    padding: 4px;
+  }
+
+  .item .position-tools-list li {
+    padding: 0;
+
+    button {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      text-align: left;
+      padding: 6px 12px;
+    }
+
+    .position-long { color: #10b981; }
+    .position-short { color: #f45b69; }
+  }
 }

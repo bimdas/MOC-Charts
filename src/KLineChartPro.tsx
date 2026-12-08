@@ -18,7 +18,7 @@ import { utils, Nullable, DeepPartial, Styles } from 'klinecharts'
 
 import ChartProComponent from './ChartProComponent'
 
-import { SymbolInfo, Period, ChartPro, ChartProOptions } from './types'
+import { SymbolInfo, Period, ChartPro, ChartProOptions, DrawingHistoryControls } from './types'
 
 const Logo = (
   <svg class="logo" viewBox="0 0 80 92">
@@ -29,6 +29,8 @@ const Logo = (
 )
 
 export default class KLineChartPro implements ChartPro {
+  private readonly disposeRender: () => void
+
   constructor(options: ChartProOptions) {
     if (utils.isString(options.container)) {
       this._container = document.getElementById(options.container as string)
@@ -75,7 +77,7 @@ export default class KLineChartPro implements ChartPro {
     const mergedStyles = utils.clone(options.styles ?? {})
     utils.merge(mergedStyles as any, fontThemeOverrides)
 
-    render(
+    this.disposeRender = render(
       () => (
         <ChartProComponent
           ref={(chart: ChartPro) => { this._chartApi = chart }}
@@ -105,6 +107,8 @@ export default class KLineChartPro implements ChartPro {
           subIndicators={options.subIndicators ?? ['VOL']}
           tradeMarkersVisible={options.tradeMarkersVisible}
           onTradeMarkersToggle={options.onTradeMarkersToggle}
+          onPriceAlert={options.onPriceAlert}
+          onPositionTrade={options.onPositionTrade}
           datafeed={options.datafeed}
           onDataReady={options.onDataReady}
           onPeriodChange={options.onPeriodChange}
@@ -112,6 +116,10 @@ export default class KLineChartPro implements ChartPro {
       ),
       this._container
     )
+  }
+
+  destroy (): void {
+    this.disposeRender()
   }
 
   private _container: Nullable<HTMLElement>
@@ -177,5 +185,9 @@ export default class KLineChartPro implements ChartPro {
 
   getTradeMarkersVisible(): boolean {
     return this._chartApi?.getTradeMarkersVisible() ?? true
+  }
+
+  setDrawingHistory(history?: DrawingHistoryControls): void {
+    this._chartApi?.setDrawingHistory(history)
   }
 }

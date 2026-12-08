@@ -61,6 +61,20 @@ export interface ChartProOptions {
   onIndicatorChange?: (mainIndicators: string[], subIndicators: string[]) => void
   tradeMarkersVisible?: boolean
   onTradeMarkersToggle?: () => void
+  onPriceAlert?: (price: number, context?: { x: number, y: number }) => void
+  onPositionTrade?: (position: {
+    side: 'Buy' | 'Sell'
+    entry: number
+    takeProfit: number
+    stopLoss: number
+  }, context: { x: number, y: number }) => void
+}
+
+export interface DrawingHistoryControls {
+  canUndo: boolean
+  canRedo: boolean
+  undo: () => void
+  redo: () => void
 }
 
 export interface ChartPro {
@@ -79,4 +93,5 @@ export interface ChartPro {
   getPeriod(): Period
   setTradeMarkersVisible(visible: boolean): void
   getTradeMarkersVisible(): boolean
+  setDrawingHistory(history?: DrawingHistoryControls): void
 }

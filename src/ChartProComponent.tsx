@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 
-import { createSignal, createEffect, onMount, Show, onCleanup, startTransition, Component } from 'solid-js'
+import { createSignal, createEffect, createMemo, onMount, Show, onCleanup, startTransition, Component } from 'solid-js'
 
 import {
-  init, dispose, utils, Nullable, Chart, OverlayCreate, OverlayMode, Styles,
-  PaneOptions, Indicator, DataLoader, PeriodType,
+  init, dispose, utils, Nullable, Chart, Overlay, OverlayCreate, OverlayEvent, Styles,
+  PaneOptions, Indicator, IndicatorTooltipData, TooltipFeatureStyle, DataLoader, PeriodType,
   SymbolInfo as CoreSymbolInfo, Period as CorePeriod
 } from 'klinecharts'
 
@@ -30,19 +30,28 @@ import {
   ScreenshotModal, IndicatorSettingModal, SymbolSearchModal, OverlaySettingModal
 } from './widget'
 
-import { getLastFibSettings, getLastTrendLineSettings } from './widget/overlay-setting-modal'
+import { getLastFibSettings, canEditDrawingSettings } from './widget/overlay-setting-modal'
+import PositionSettings from './widget/overlay-setting-modal/position'
+import { positionTool, validPosition } from './extension/position'
+import { getLastLineSettings, getLineStyles } from './extension/lineSettings'
+import { createLinePriceBadge, isHorizontalLine } from './extension/linePriceBadge'
+import { DRAWING_GROUP_ID } from './widget/drawing-bar'
 
 import { translateTimezone } from './widget/timezone-modal/data'
 
-import { SymbolInfo, Period, ChartProOptions, ChartPro } from './types'
+import { SymbolInfo, Period, ChartProOptions, ChartPro, DrawingHistoryControls } from './types'
 
-export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'onDataReady' | 'onPeriodChange' | 'onIndicatorChange' | 'tradeMarkersVisible' | 'onTradeMarkersToggle'>> {
+const drawingHandleSizes = { radius: 3, borderSize: 1.5, activeRadius: 4, activeBorderSize: 1.5 }
+
+export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'onDataReady' | 'onPeriodChange' | 'onIndicatorChange' | 'tradeMarkersVisible' | 'onTradeMarkersToggle' | 'onPriceAlert' | 'onPositionTrade'>> {
   ref: (chart: ChartPro) => void
   onDataReady?: () => void
   onPeriodChange?: (period: Period) => void
   onIndicatorChange?: (mainIndicators: string[], subIndicators: string[]) => void
   tradeMarkersVisible?: boolean
   onTradeMarkersToggle?: () => void
+  onPriceAlert?: ChartProOptions['onPriceAlert']
+  onPositionTrade?: ChartProOptions['onPositionTrade']
 }
 
 function toCoreSymbol(symbol: SymbolInfo): CoreSymbolInfo {
@@ -69,18 +78,44 @@ function fromCorePeriod(period: CorePeriod, periods: Period[]): Period {
   }
 }
 
-function createIndicator(widget: Nullable<Chart>, indicatorName: string, isStack?: boolean, paneOptions?: Partial<PaneOptions>): Nullable<string> {
-  return widget?.createIndicator({
+function createIndicator(widget: Nullable<Chart>, indicatorName: string, isStack?: boolean, paneOptions?: Partial<PaneOptions>, period?: Period): Nullable<string> {
+  if (!widget) return null
+
+  const id = widget.createIndicator({
     name: indicatorName,
-    paneId: paneOptions?.id
-  }, isStack) ?? null
+    paneId: paneOptions?.id,
+    ...(indicatorName === 'GUPPY' && period ? { extendData: toCorePeriod(period) } : {})
+  }, isStack)
+  if (!id) return null
+
+  const [indicator] = widget.getIndicators({ id })
+  if (!indicator) return null
+
+  const createTooltipDataSource = indicator.createTooltipDataSource
+  widget.overrideIndicator({
+    id,
+    name: indicatorName,
+    createTooltipDataSource: params => {
+      const tooltip = createTooltipDataSource?.(params)
+      const features = tooltip?.features ?? params.chart.getStyles().indicator.tooltip.features
+      // KLineCharts keeps its generated title and legends when these fields are omitted.
+      return {
+        ...tooltip,
+        features: features.map(feature => feature.id === 'toggle-visibility'
+          ? { ...feature, content: { family: 'icomoon', code: params.indicator.visible ? '\ue903' : '\ue901' } }
+          : feature)
+      } as IndicatorTooltipData
+    }
+  })
+
+  return indicator.paneId
 }
 
 const ChartProComponent: Component<ChartProComponentProps> = props => {
   let widgetRef: HTMLDivElement | undefined = undefined
   let widget: Nullable<Chart> = null
   let handleMouseDown: (e: MouseEvent) => void
-  let isShortcutStarting = false
+  let drawingPointer: { x: number, y: number } | undefined
 
   let priceUnitDom: HTMLElement
 
@@ -103,6 +138,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const [screenshotUrl, setScreenshotUrl] = createSignal('')
 
   const [drawingBarVisible, setDrawingBarVisible] = createSignal(props.drawingBarVisible ?? true)
+  const [activeDrawing, setActiveDrawing] = createSignal<{ id: string, name: string }>()
+  const [drawingOptions, setDrawingOptions] = createSignal<Pick<Overlay, 'mode' | 'lock' | 'visible'>>({
+    mode: 'normal', lock: false, visible: true
+  })
 
   const [tradeMarkersVisible, setTradeMarkersVisible] = createSignal(props.tradeMarkersVisible ?? true)
 
@@ -113,6 +152,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   })
 
   const [selectedOverlayId, setSelectedOverlayId] = createSignal<string>('')
+  let contextDrawing: Overlay | undefined
+  const [selectedDrawingRevision, setSelectedDrawingRevision] = createSignal(0)
+  const [drawingHistory, setDrawingHistory] = createSignal<DrawingHistoryControls>()
 
   const [symbolSearchModalVisible, setSymbolSearchModalVisible] = createSignal(false)
 
@@ -123,27 +165,197 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   })
 
   const [overlaySettingModalParams, setOverlaySettingModalParams] = createSignal({
-    visible: false, overlay: null as any
+    visible: false, overlay: null as Overlay | null
+  })
+  const positionSettingsOverlay = () => {
+    const overlay = overlaySettingModalParams().overlay
+    return overlay && positionTool(overlay.name) ? overlay : null
+  }
+
+  const getSelectedDrawing = () => {
+    const id = selectedOverlayId()
+    const overlay = id ? widget?.getOverlays({ id })[0] : undefined
+    return overlay?.currentStep === -1 && overlay.visible && overlay.name !== 'ruler' ? overlay : undefined
+  }
+  const selectedDrawing = createMemo(() => {
+    selectedDrawingRevision()
+    const overlay = getSelectedDrawing()
+    if (overlay) return {
+      locked: overlay.lock,
+      hasSettings: canEditDrawingSettings(overlay.name),
+      hasPriceAlert: !!props.onPriceAlert && horizontalDrawingPrice(overlay) !== undefined
+    }
   })
 
-  const isSettingSupportedOverlay = (name?: string) => name === 'fibonacciSegment' || name === 'segment'
-
-  const handleOverlayDoubleClick = (event: any) => {
-    if (isSettingSupportedOverlay(event.overlay.name)) {
-      setOverlaySettingModalParams({ visible: true, overlay: event.overlay })
-      return true
+  function horizontalDrawingPrice (overlay: Overlay | undefined): number | undefined {
+    const value = overlay?.points[0]?.value
+    if (overlay && isHorizontalLine(overlay.name)) {
+      return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
     }
-    return false
+  }
+
+  const addSelectedPriceAlert = () => {
+    const price = horizontalDrawingPrice(getSelectedDrawing())
+    if (price !== undefined) props.onPriceAlert?.(price)
+  }
+
+  const openDrawingSettings = (overlay?: Overlay) => {
+    if (overlay?.currentStep === -1 && canEditDrawingSettings(overlay.name)) {
+      setOverlaySettingModalParams({ visible: true, overlay })
+    }
+  }
+  const getDefaultDrawingLineStyle = () => widget?.getStyles().overlay.line
+
+  const toggleDrawingLock = () => {
+    const overlay = getSelectedDrawing()
+    if (overlay) widget?.overrideOverlay({ id: overlay.id, lock: !overlay.lock })
+  }
+
+  const isLockedDrawing = (overlay: Overlay) => overlay.currentStep === -1 && overlay.lock
+
+  const removeSelectedDrawing = () => {
+    const overlay = getSelectedDrawing()
+    if (!overlay || isLockedDrawing(overlay)) return
+    widget?.removeOverlay({ id: overlay.id })
+  }
+
+  const chartDeleteKey = (event: KeyboardEvent) => {
+    if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        event.repeat || event.isComposing || event.defaultPrevented || !getSelectedDrawing()) return
+    const target = event.target
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="dialog"]'))) return
+    event.preventDefault()
+    removeSelectedDrawing()
+  }
+
+  const openPriceContext = (event: MouseEvent) => {
+    const drawing = contextDrawing
+    contextDrawing = undefined
+    const chart = widget
+    if (!chart || chart.getOverlays().some(overlay => overlay.currentStep !== -1)) return
+    const paneId = 'candle_pane'
+    const plot = chart.getDom(paneId, 'main')
+    if (!plot || !(event.target instanceof Node) || !plot.contains(event.target)) return
+    const tool = drawing && positionTool(drawing.name)
+    if (tool && props.onPositionTrade) {
+      const entry = drawing?.points[0]?.value ?? 0
+      const takeProfit = drawing?.points[2]?.value ?? 0
+      const stopLoss = drawing?.points[3]?.value ?? 0
+      if (validPosition(tool.direction, entry, takeProfit, stopLoss)) {
+        event.preventDefault()
+        props.onPositionTrade({ side: tool.direction === 1 ? 'Buy' : 'Sell', entry, takeProfit, stopLoss },
+          { x: event.clientX, y: event.clientY })
+        return
+      }
+    }
+    if (!props.onPriceAlert) return
+    const rect = plot.getBoundingClientRect()
+    const points = chart.convertFromPixel([{ x: event.clientX - rect.left, y: event.clientY - rect.top }], { paneId })
+    const price = horizontalDrawingPrice(drawing) ?? (Array.isArray(points) ? points[0]?.value : points.value)
+    if (typeof price === 'number' && Number.isFinite(price) && price > 0) {
+      event.preventDefault()
+      props.onPriceAlert(price, { x: event.clientX, y: event.clientY })
+    }
+  }
+
+  const removeDrawings = (groupId: string) => {
+    const chart = widget
+    if (!chart) return
+
+    const selected = selectedOverlayId()
+    const overlays = chart.getOverlays(selected ? { id: selected } : { groupId })
+    if (selected && overlays.length === 0) setSelectedOverlayId('')
+    for (const overlay of overlays) {
+      if (isLockedDrawing(overlay)) continue
+      chart.removeOverlay({ id: overlay.id })
+      if (selectedOverlayId() === overlay.id) setSelectedOverlayId('')
+    }
   }
 
   const restoreOverlayEventHandlers = (overlay: string | OverlayCreate): string | OverlayCreate => {
-    const name = typeof overlay === 'string' ? overlay : overlay.name
-    if (!isSettingSupportedOverlay(name) || (typeof overlay !== 'string' && typeof overlay.onDoubleClick === 'function')) {
-      return overlay
+    const options: OverlayCreate = typeof overlay === 'string' ? { name: overlay } : overlay
+    const fromDrawingTools = options.groupId === DRAWING_GROUP_ID || (options.id && options.groupId === options.id)
+    if (!fromDrawingTools && options.name !== 'segment' && options.name !== 'fibonacciSegment') return overlay
+    const priceBadge = isHorizontalLine(options.name) || options.name === 'priceLine'
+      ? { needDefaultYAxisFigure: false, createYAxisFigures: createLinePriceBadge }
+      : undefined
+
+    const chooseDrawing = (event: OverlayEvent<unknown>) => {
+      if (event.overlay.currentStep === -1) setSelectedOverlayId(event.overlay.id)
     }
+    let restorePointFigures: (() => void) | undefined
+
     return {
-      ...(typeof overlay === 'string' ? { name: overlay } : overlay),
-      onDoubleClick: handleOverlayDoubleClick
+      ...options,
+      ...priceBadge,
+      styles: { ...options.styles, point: { ...options.styles?.point, ...drawingHandleSizes } },
+      onDrawStart(event) {
+        const drawing = event.overlay
+        if (drawing.needDefaultPointFigure && drawing.drawingMode === 'step') {
+          const renderFigures = drawing.createPointFigures
+          drawing.needDefaultPointFigure = false
+          drawing.createPointFigures = params => {
+            const figures = renderFigures?.call(drawing, params) ?? []
+            // The current step is the pointer preview. Only earlier points are placed.
+            const placed = params.coordinates.slice(0, drawing.currentStep - 1)
+            if (!placed.length) return figures
+
+            const { color, borderColor, borderSize, radius } = {
+              ...params.chart.getStyles().overlay.point, ...drawing.styles?.point
+            }
+            return [
+              ...(Array.isArray(figures) ? figures : [figures]),
+              {
+                type: 'circle',
+                attrs: placed.map(point => ({ ...point, r: radius })),
+                styles: { style: 'stroke_fill', color, borderColor, borderSize },
+                ignoreEvent: true
+              }
+            ]
+          }
+          restorePointFigures = () => {
+            drawing.needDefaultPointFigure = true
+            drawing.createPointFigures = renderFigures
+          }
+        }
+        return options.onDrawStart?.call(drawing, event)
+      },
+      onDrawEnd(event) {
+        restorePointFigures?.()
+        restorePointFigures = undefined
+        if (positionTool(event.overlay.name) && event.overlay.points.length !== 4) {
+          event.chart.removeOverlay({ id: event.overlay.id })
+        }
+        return options.onDrawEnd?.call(event.overlay, event)
+      },
+      onDoubleClick: options.onDoubleClick ?? (canEditDrawingSettings(options.name) ? event => openDrawingSettings(event.overlay) : undefined),
+      onSelected: options.onSelected ?? chooseDrawing,
+      onClick(event) {
+        // Re-select an overlay restored with the same ID as the old selection.
+        chooseDrawing(event)
+        return options.onClick?.call(event.overlay, event)
+      },
+      onRightClick(event) {
+        if (event.overlay.currentStep === -1) {
+          event.preventDefault?.()
+          contextDrawing = event.overlay
+          return
+        }
+        return options.onRightClick?.call(event.overlay, event)
+      },
+      onDeselected: options.onDeselected ?? (event => {
+        if (selectedOverlayId() === event.overlay.id) setSelectedOverlayId('')
+      }),
+      onRemoved(event) {
+        if (selectedOverlayId() === event.overlay.id) setSelectedOverlayId('')
+        // The core chart retains removed overlays in its hit state. Clear those
+        // references so a drawing restored by Undo can be selected by the same ID.
+        const store = (event.chart as any).getChartStore()
+        const empty = { paneId: event.overlay.paneId, overlay: null, figureType: 'none', figureIndex: -1, figure: null }
+        if (store.getClickOverlayInfo().overlay === event.overlay) store.setClickOverlayInfo(empty, () => {}, () => {})
+        if (store.getHoverOverlayInfo().overlay === event.overlay) store.setHoverOverlayInfo(empty, () => false, () => false)
+        return options.onRemoved?.call(event.overlay, event)
+      }
     }
   }
 
@@ -162,11 +374,85 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     setPeriod,
     getPeriod: () => period(),
     setTradeMarkersVisible,
-    getTradeMarkersVisible: () => tradeMarkersVisible()
+    getTradeMarkersVisible: () => tradeMarkersVisible(),
+    setDrawingHistory: history => { setDrawingHistory(history) }
   })
 
   const documentResize = () => {
     widget?.resize()
+  }
+
+  const trackDrawingPointer = (event: MouseEvent) => {
+    drawingPointer = event.buttons === 0 ? { x: event.clientX, y: event.clientY } : undefined
+  }
+
+  const clearDrawingPointer = () => { drawingPointer = undefined }
+
+  const createUserDrawing = (overlay: OverlayCreate) => {
+    const { name } = overlay
+    const lastLineSettings = getLastLineSettings(name)
+    const extendData = name === 'fibonacciSegment' ? getLastFibSettings() : (name === 'segment' ? lastLineSettings : undefined)
+
+    widget?.createOverlay({
+      ...(extendData ? { extendData } : {}),
+      ...(lastLineSettings ? { styles: getLineStyles(lastLineSettings) } : {}),
+      ...overlay,
+      ...(name === 'ruler' ? {
+        onSelected: (event: OverlayEvent<unknown>) => { setSelectedOverlayId(event.overlay.id) },
+        onDeselected: (event: OverlayEvent<unknown>) => { widget?.removeOverlay({ id: event.overlay.id }) }
+      } : {})
+    })
+  }
+
+  const cancelActiveDrawing = () => {
+    const drawing = activeDrawing()
+    if (!drawing) return false
+    setActiveDrawing(undefined)
+    widget?.removeOverlay({ id: drawing.id })
+    return true
+  }
+
+  const selectDrawingTool = (overlay: OverlayCreate) => {
+    cancelActiveDrawing()
+    const clear = (event: OverlayEvent<unknown>) => {
+      if (activeDrawing()?.id === event.overlay.id) setActiveDrawing(undefined)
+    }
+    createUserDrawing({
+      ...overlay,
+      onDrawStart: ({ overlay: drawing }) => { setActiveDrawing({ id: drawing.id, name: drawing.name }) },
+      onDrawEnd: clear,
+      onRemoved: clear
+    })
+    widgetRef?.focus({ preventScroll: true })
+  }
+
+  const placeShortcutDrawing = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat || event.isComposing || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.code !== 'KeyH' && event.code !== 'KeyV') return
+    const chart = widget
+    const pointer = drawingPointer
+    if (!chart || !pointer) return
+    const target = event.target
+    if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"], [role="dialog"], dialog[open]'))) return
+
+    const paneId = 'candle_pane'
+    const plot = chart.getDom(paneId, 'main')
+    if (!plot?.contains(document.elementFromPoint(pointer.x, pointer.y))) return
+    // Shortcut lines arrive complete, so they leave the ruler's pending endpoint alone.
+    if (chart.getOverlays().some(overlay => overlay.currentStep !== -1 && overlay.name !== 'ruler')) return
+
+    const bounds = plot.getBoundingClientRect()
+    const points = chart.convertFromPixel([{ x: pointer.x - bounds.left, y: pointer.y - bounds.top }], { paneId })
+    if (!Array.isArray(points) || !Number.isFinite(points[0]?.timestamp) || !Number.isFinite(points[0]?.value)) return
+
+    event.preventDefault()
+    createUserDrawing({
+      name: event.code === 'KeyH' ? 'horizontalStraightLine' : 'verticalStraightLine',
+      paneId,
+      groupId: DRAWING_GROUP_ID,
+      points,
+      ...drawingOptions()
+    })
   }
 
   const adjustFromTo = (period: Period, toTimestamp: number, count: number) => {
@@ -223,34 +509,22 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   onMount(() => {
     handleMouseDown = (e: MouseEvent) => {
-      if (e.shiftKey && e.button === 0 && widget && !isShortcutStarting) {
-        isShortcutStarting = true
-        const id = widget.createOverlay({
-          name: 'ruler',
-          onDrawEnd: () => {
-            isShortcutStarting = false
-          },
-          onRemoved: () => {
-            isShortcutStarting = false
-          },
-          onSelected: (event: any) => {
-            setSelectedOverlayId(event.overlay.id)
-            return true
-          },
-          onDeselected: (event: any) => {
-            widget?.removeOverlay({ id: event.overlay.id })
-            return true
-          }
-        })
-        if (!id) {
-          isShortcutStarting = false
-        }
+      if (e.button === 2) contextDrawing = undefined
+      if (e.button === 0) widgetRef?.focus({ preventScroll: true })
+      if (e.shiftKey && e.button === 0 && activeDrawing()?.name !== 'ruler') {
+        selectDrawingTool({ name: 'ruler' })
       }
     }
 
     window.addEventListener('resize', documentResize)
+    window.addEventListener('keydown', placeShortcutDrawing)
+    window.addEventListener('blur', clearDrawingPointer)
     const ref = widgetRef as unknown as HTMLDivElement
     ref?.addEventListener('mousedown', handleMouseDown, true)
+    ref?.addEventListener('mousemove', trackDrawingPointer)
+    ref?.addEventListener('mouseleave', clearDrawingPointer)
+    ref?.addEventListener('keydown', chartDeleteKey)
+    ref?.addEventListener('contextmenu', openPriceContext)
     widget = init(widgetRef!, {
       formatter: {
         formatDate: ({ dateTimeFormat, timestamp, type }) => {
@@ -339,8 +613,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         }
 
         const grabOverlayPoint = (match: { overlay: any, pointIndex: number, ptX: number, ptY: number, paneId: string }, eventCoord: { x: number, y: number }) => {
-          const chartStore = (widget as any)?.getChartStore()
-          if (!chartStore) return
+          const chart = widget
+          const chartStore = (chart as any)?.getChartStore()
+          if (!chart || !chartStore) return
 
           // Cancel any chart scroll/fling that may have started
           chartEvent._startScrollCoordinate = null
@@ -355,6 +630,10 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             figureType: 'point',
             figureIndex: match.pointIndex,
             figure: { key: `overlay_figure_point_${match.pointIndex}`, type: 'circle' }
+          }, (overlay: Overlay, figure: OverlayEvent<unknown>['figure']) => {
+            overlay.onSelected?.call(overlay, { ...eventCoord, chart, overlay, figure })
+          }, (overlay: Overlay, figure: OverlayEvent<unknown>['figure']) => {
+            overlay.onDeselected?.call(overlay, { ...eventCoord, chart, overlay, figure })
           })
 
           const pt = (widget as any).convertFromPixel({ x: eventCoord.x, y: eventCoord.y }, { paneId: match.paneId })
@@ -501,6 +780,15 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           : restoreOverlayEventHandlers(value)
         return createOverlay(valueWithHandlers)
       }
+      const overrideOverlay = widget.overrideOverlay.bind(widget)
+      widget.overrideOverlay = options => {
+        const result = overrideOverlay(options)
+        const selected = selectedOverlayId()
+        if (selected && (!options.id || options.id === selected) && (options.lock !== undefined || options.visible !== undefined)) {
+          setSelectedDrawingRevision(revision => revision + 1)
+        }
+        return result
+      }
 
       const watermarkContainer = widget.getDom('candle_pane', 'main')
       if (watermarkContainer) {
@@ -522,7 +810,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
 
     mainIndicators().forEach(indicator => {
-      createIndicator(widget, indicator, true, { id: 'candle_pane' })
+      createIndicator(widget, indicator, true, { id: 'candle_pane' }, period())
     })
     const subIndicatorMap = {}
     props.subIndicators!.forEach(indicator => {
@@ -575,12 +863,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       const data = eventData as { paneId: string, feature: { id: string }, indicator?: Indicator }
       if (data.indicator) {
         switch (data.feature.id) {
-          case 'visible': {
-            widget?.overrideIndicator({ id: data.indicator.id, name: data.indicator.name, visible: true })
-            break
-          }
-          case 'invisible': {
-            widget?.overrideIndicator({ id: data.indicator.id, name: data.indicator.name, visible: false })
+          case 'toggle-visibility': {
+            const { id, name, visible } = data.indicator
+            widget?.overrideIndicator({ id, name, visible: !visible })
             break
           }
           case 'setting': {
@@ -611,7 +896,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   onCleanup(() => {
     const ref = widgetRef as unknown as HTMLDivElement
     ref?.removeEventListener('mousedown', handleMouseDown, true)
+    ref?.removeEventListener('mousemove', trackDrawingPointer)
+    ref?.removeEventListener('mouseleave', clearDrawingPointer)
+    ref?.removeEventListener('keydown', chartDeleteKey)
+    ref?.removeEventListener('contextmenu', openPriceContext)
     window.removeEventListener('resize', documentResize)
+    window.removeEventListener('keydown', placeShortcutDrawing)
+    window.removeEventListener('blur', clearDrawingPointer)
     dispose(widgetRef!)
   })
 
@@ -637,6 +928,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     const corePeriod = toCorePeriod(period())
     const currentPeriod = widget?.getPeriod()
     if (!currentPeriod || currentPeriod.span !== corePeriod.span || currentPeriod.type !== corePeriod.type) {
+      widget?.overrideIndicator({ name: 'GUPPY', paneId: 'candle_pane', extendData: corePeriod })
       widget?.setPeriod(corePeriod)
     }
   })
@@ -649,87 +941,30 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       indicator: {
         tooltip: {
           features: [
-            {
-              id: 'visible',
-              position: 'middle',
-              marginLeft: 8,
-              marginTop: 7,
-              marginRight: 0,
-              marginBottom: 0,
-              paddingLeft: 0,
-              paddingTop: 0,
-              paddingRight: 0,
-              paddingBottom: 0,
-              type: 'icon_font',
-              content: { family: 'icomoon', code: '\ue903' },
-              borderRadius: 0,
-              size: 14,
-              color: color,
-              activeColor: color,
-              backgroundColor: 'transparent',
-              activeBackgroundColor: 'rgba(22, 119, 255, 0.15)'
-            },
-            {
-              id: 'invisible',
-              position: 'middle',
-              marginLeft: 8,
-              marginTop: 7,
-              marginRight: 0,
-              marginBottom: 0,
-              paddingLeft: 0,
-              paddingTop: 0,
-              paddingRight: 0,
-              paddingBottom: 0,
-              type: 'icon_font',
-              content: { family: 'icomoon', code: '\ue901' },
-              borderRadius: 0,
-              size: 14,
-              color: color,
-              activeColor: color,
-              backgroundColor: 'transparent',
-              activeBackgroundColor: 'rgba(22, 119, 255, 0.15)'
-            },
-            {
-              id: 'setting',
-              position: 'middle',
-              marginLeft: 6,
-              marginTop: 7,
-              marginBottom: 0,
-              marginRight: 0,
-              paddingLeft: 0,
-              paddingTop: 0,
-              paddingRight: 0,
-              paddingBottom: 0,
-              type: 'icon_font',
-              content: { family: 'icomoon', code: '\ue902' },
-              borderRadius: 0,
-              size: 14,
-              color: color,
-              activeColor: color,
-              backgroundColor: 'transparent',
-              activeBackgroundColor: 'rgba(22, 119, 255, 0.15)'
-            },
-            {
-              id: 'close',
-              position: 'middle',
-              marginLeft: 6,
-              marginTop: 7,
-              marginRight: 0,
-              marginBottom: 0,
-              paddingLeft: 0,
-              paddingTop: 0,
-              paddingRight: 0,
-              paddingBottom: 0,
-              type: 'icon_font',
-              content: { family: 'icomoon', code: '\ue900' },
-              borderRadius: 0,
-              size: 14,
-              color: color,
-              activeColor: color,
-              backgroundColor: 'transparent',
-              activeBackgroundColor: 'rgba(22, 119, 255, 0.15)'
-            }
-          ]
+            { id: 'toggle-visibility', code: '\ue903', marginLeft: 8 },
+            { id: 'setting', code: '\ue902', marginLeft: 6 },
+            { id: 'close', code: '\ue900', marginLeft: 6 }
+          ].map(({ id, code, marginLeft }): TooltipFeatureStyle => ({
+            id,
+            position: 'middle',
+            marginLeft,
+            marginRight: 0,
+            // Center the 14px icons in the 20px indicator title row.
+            marginTop: 3,
+            marginBottom: 3,
+            paddingLeft: 0,
+            paddingTop: 0,
+            paddingRight: 0,
+            paddingBottom: 0,
+            type: 'icon_font',
+            content: { family: 'icomoon', code },
+            borderRadius: 0,
+            size: 14,
+            color,
+            activeColor: color,
+            backgroundColor: 'transparent',
+            activeBackgroundColor: 'rgba(22, 119, 255, 0.15)'
+          }))
         }
       }
     })
@@ -773,7 +1008,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onMainIndicatorChange={data => {
             const newMainIndicators = [...mainIndicators()]
             if (data.added) {
-              createIndicator(widget, data.name, true, { id: 'candle_pane' })
+              createIndicator(widget, data.name, true, { id: 'candle_pane' }, period())
               newMainIndicators.push(data.name)
             } else {
               widget?.removeIndicator({ paneId: 'candle_pane', name: data.name })
@@ -857,6 +1092,12 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         spread={drawingBarVisible()}
         period={period()}
         periods={props.periods}
+        drawingHistory={drawingHistory()}
+        selectedDrawing={selectedDrawing()}
+        onToggleDrawingLock={toggleDrawingLock}
+        onSelectedDrawingSettings={() => openDrawingSettings(getSelectedDrawing())}
+        onDeleteSelectedDrawing={removeSelectedDrawing}
+        onAddSelectedPriceAlert={addSelectedPriceAlert}
         tradeMarkersVisible={tradeMarkersVisible()}
         onTradeMarkersToggle={props.onTradeMarkersToggle ? () => {
           setTradeMarkersVisible(!tradeMarkersVisible())
@@ -883,10 +1124,23 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           }
         }}
       />
-      <Show when={overlaySettingModalParams().visible}>
+      <Show when={positionSettingsOverlay()} keyed>
+        {overlay => (
+          <PositionSettings
+            overlay={overlay}
+            onClose={() => setOverlaySettingModalParams({ visible: false, overlay: null })}
+            onSave={settings => {
+              widget?.overrideOverlay({ id: overlay.id, ...settings })
+              setOverlaySettingModalParams({ visible: false, overlay: null })
+            }}
+          />
+        )}
+      </Show>
+      <Show when={overlaySettingModalParams().visible && !positionSettingsOverlay()}>
         <OverlaySettingModal
           locale={props.locale}
           overlay={overlaySettingModalParams().overlay!}
+          defaultLineStyle={getDefaultDrawingLineStyle()}
           onClose={() => { setOverlaySettingModalParams({ visible: false, overlay: null }) }}
           onLiveUpdate={(extendData, styles) => {
             const params = overlaySettingModalParams()
@@ -921,69 +1175,39 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         />
       </Show>
       <div
-        class="klinecharts-pro-content">
+        class="klinecharts-pro-content"
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && cancelActiveDrawing()) {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+        }}>
         <Show when={loadingVisible()}>
           <Loading />
         </Show>
         <Show when={drawingBarVisible()}>
           <DrawingBar
             locale={props.locale}
-            onDrawingItemClick={overlay => {
-              const extendData = overlay.name === 'fibonacciSegment'
-                ? getLastFibSettings()
-                : (overlay.name === 'segment' ? getLastTrendLineSettings() : undefined)
-              const styles = overlay.name === 'segment' && extendData
-                ? {
-                    line: {
-                      color: extendData.color,
-                      size: extendData.size,
-                      style: extendData.style === 'dotted' ? 'dashed' : extendData.style,
-                      dashedValue: extendData.style === 'dotted' ? [2, 2] : [6, 4]
-                    },
-                    point: {
-                      borderColor: extendData.color,
-                      activeBorderColor: extendData.color
-                    }
-                  }
-                : undefined
-
-              widget?.createOverlay({
-                ...overlay,
-                ...(extendData ? { extendData } : {}),
-                ...(styles ? { styles } : {}),
-                onSelected: (event: any) => {
-                  setSelectedOverlayId(event.overlay.id)
-                  return true
-                },
-                onDeselected: (event: any) => {
-                  if (overlay.name === 'ruler') {
-                    widget?.removeOverlay({ id: event.overlay.id })
-                    return true
-                  }
-                  setTimeout(() => {
-                    if (selectedOverlayId() === event.overlay.id) {
-                      setSelectedOverlayId('')
-                    }
-                  }, 100)
-                  return true
-                },
-                onDoubleClick: handleOverlayDoubleClick
-              } as any)
+            drawingOptions={drawingOptions()}
+            activeDrawingName={activeDrawing()?.name}
+            onDrawingItemClick={selectDrawingTool}
+            onModeChange={mode => {
+              setDrawingOptions(options => ({ ...options, mode }))
+              widget?.overrideOverlay({ mode })
             }}
-            onModeChange={mode => { widget?.overrideOverlay({ mode: mode as OverlayMode }) }}
-            onLockChange={lock => { widget?.overrideOverlay({ lock }) }}
-            onVisibleChange={visible => { widget?.overrideOverlay({ visible }) }}
-            onRemoveClick={(groupId) => {
-              if (selectedOverlayId()) {
-                widget?.removeOverlay({ id: selectedOverlayId() })
-                setSelectedOverlayId('')
-              } else {
-                widget?.removeOverlay({ groupId })
-              }
-            }} />
+            onLockChange={lock => {
+              setDrawingOptions(options => ({ ...options, lock }))
+              widget?.overrideOverlay({ lock })
+            }}
+            onVisibleChange={visible => {
+              setDrawingOptions(options => ({ ...options, visible }))
+              widget?.overrideOverlay({ visible })
+            }}
+            onRemoveClick={removeDrawings} />
         </Show>
         <div
           ref={widgetRef}
+          tabIndex={0}
           class='klinecharts-pro-widget'
           data-drawing-bar-visible={drawingBarVisible()} />
       </div>

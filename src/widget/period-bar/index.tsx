@@ -14,7 +14,7 @@
 
 import { Component, Show, createSignal, onMount, onCleanup } from 'solid-js'
 
-import { SymbolInfo, Period } from '../../types'
+import { SymbolInfo, Period, DrawingHistoryControls } from '../../types'
 
 import i18n from '../../i18n'
 
@@ -33,6 +33,12 @@ export interface PeriodBarProps {
   onScreenshotClick: () => void
   tradeMarkersVisible?: boolean
   onTradeMarkersToggle?: () => void
+  drawingHistory?: DrawingHistoryControls
+  selectedDrawing?: { locked: boolean, hasSettings: boolean, hasPriceAlert: boolean }
+  onToggleDrawingLock: () => void
+  onSelectedDrawingSettings: () => void
+  onDeleteSelectedDrawing: () => void
+  onAddSelectedPriceAlert: () => void
 }
 
 const PeriodBar: Component<PeriodBarProps> = props => {
@@ -89,6 +95,22 @@ const PeriodBar: Component<PeriodBarProps> = props => {
           </span>
         ))
       }
+      <Show when={props.drawingHistory}>
+        <div class="drawing-history" role="group" aria-label="Drawing history">
+          <button type="button" title="Undo drawing edit" aria-label="Undo drawing edit"
+            disabled={!props.drawingHistory?.canUndo} onClick={() => props.drawingHistory?.undo()}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-2" />
+            </svg>
+          </button>
+          <button type="button" title="Redo drawing edit" aria-label="Redo drawing edit"
+            disabled={!props.drawingHistory?.canRedo} onClick={() => props.drawingHistory?.redo()}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2" />
+            </svg>
+          </button>
+        </div>
+      </Show>
       <div
         class='item tools'
         onClick={props.onIndicatorClick}>
@@ -178,6 +200,45 @@ const PeriodBar: Component<PeriodBarProps> = props => {
           )
         }
       </div>
+      <Show when={props.selectedDrawing}>
+        <div class="selected-drawing-tools" role="group" aria-label={i18n('selected_drawing', props.locale)}>
+          <button type="button" aria-label={i18n('lock_selected_drawing', props.locale)}
+            aria-pressed={props.selectedDrawing?.locked === true}
+            title={i18n(props.selectedDrawing?.locked ? 'unlock_selected_drawing' : 'lock_selected_drawing', props.locale)}
+            onClick={props.onToggleDrawingLock}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="5" y="10" width="14" height="11" rx="2" />
+              <path d={props.selectedDrawing?.locked ? 'M8 10V6a4 4 0 0 1 8 0v4' : 'M8 10V6a4 4 0 0 1 7.8-1.2'} />
+              <path d="M12 14.5v2" />
+            </svg>
+          </button>
+          <Show when={props.selectedDrawing?.hasSettings}>
+            <button type="button" aria-label={i18n('drawing_settings', props.locale)}
+              title={i18n('drawing_settings', props.locale)} onClick={props.onSelectedDrawingSettings}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M10 3h4l.65 2.63 2.41 1.39 2.6-.75 2 3.46-1.95 1.88v2.78l1.95 1.88-2 3.46-2.6-.75-2.41 1.39L14 23h-4l-.65-2.63-2.41-1.39-2.6.75-2-3.46 1.95-1.88v-2.78L2.34 9.73l2-3.46 2.6.75 2.41-1.39z" transform="translate(0 -1)" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+          </Show>
+          <Show when={props.selectedDrawing?.hasPriceAlert}>
+            <button type="button" aria-label={i18n('add_price_alert', props.locale)}
+              title={i18n('add_price_alert', props.locale)} onClick={props.onAddSelectedPriceAlert}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0" />
+              </svg>
+            </button>
+          </Show>
+          <button type="button" aria-label={i18n('delete_selected_drawing', props.locale)}
+            disabled={props.selectedDrawing?.locked}
+            title={i18n(props.selectedDrawing?.locked ? 'unlock_before_delete' : 'delete_selected_drawing', props.locale)}
+            onClick={props.onDeleteSelectedDrawing}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18m-12 0V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+            </svg>
+          </button>
+        </div>
+      </Show>
     </div>
   )
 }
