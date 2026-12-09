@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Component, createMemo, createSignal } from 'solid-js'
+import { Component, For, Show, createMemo, createSignal } from 'solid-js'
 
 import { Overlay, OverlayCreate, OverlayMode } from 'klinecharts'
 
@@ -30,6 +30,8 @@ export interface DrawingBarProps {
   locale: string
   drawingOptions: Pick<Overlay, 'mode' | 'lock' | 'visible'>
   activeDrawingName?: string
+  hiddenDrawings: Overlay[]
+  onShowDrawing: (id: string) => void
   onDrawingItemClick: (overlay: OverlayCreate) => void
   onModeChange: (mode: OverlayMode) => void,
   onLockChange: (lock: boolean) => void
@@ -82,6 +84,7 @@ const DrawingBar: Component<DrawingBarProps> = props => {
   })
 
   const modes = createMemo(() => createMagnetOptions(props.locale))
+  const hiddenDrawingsLabel = () => i18n('hidden_drawings', props.locale)
 
   return (
     <div
@@ -257,7 +260,17 @@ const DrawingBar: Component<DrawingBarProps> = props => {
         </span>
       </div>
       <div
-        class="item">
+        class="item"
+        onFocusOut={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPopoverKey('')
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && popoverKey() === 'hidden-drawings') {
+            setPopoverKey('')
+            event.currentTarget.querySelector<HTMLButtonElement>('.hidden-drawings-toggle')?.focus()
+            event.stopPropagation()
+          }
+        }}>
         <span
           style="width:32px;height:32px"
           onClick={() => { props.onVisibleChange(!visible()) }}>
@@ -265,6 +278,30 @@ const DrawingBar: Component<DrawingBarProps> = props => {
             visible() ? <Icon name="visible" /> : <Icon name="invisible" />
           }
         </span>
+        <Show when={props.hiddenDrawings.length > 0}>
+          <button type="button" class="icon-arrow hidden-drawings-toggle" title={hiddenDrawingsLabel()}
+            aria-label={hiddenDrawingsLabel()} aria-expanded={popoverKey() === 'hidden-drawings'}
+            onClick={() => setPopoverKey(popoverKey() === 'hidden-drawings' ? '' : 'hidden-drawings')}>
+            <svg viewBox="0 0 8 12" aria-hidden="true"><path d="m2 2 4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+          </button>
+          <Show when={popoverKey() === 'hidden-drawings'}>
+            <ul class="klinecharts-pro-list list hidden-drawings-list" aria-label={hiddenDrawingsLabel()}>
+              <For each={props.hiddenDrawings}>{drawing => {
+                const name = overlays().flatMap(group => group.list).find(option => option.key === drawing.name)?.text
+                const point = drawing.points[0]
+                const detail = point?.value?.toLocaleString(undefined, { maximumSignificantDigits: 12 })
+                  ?? (point?.timestamp ? new Date(point.timestamp).toLocaleString() : '')
+                return <li><button type="button" onClick={() => {
+                  setPopoverKey('')
+                  props.onShowDrawing(drawing.id)
+                }}>
+                  <Icon name={drawing.name} />
+                  <span>{name ?? drawing.name}{detail && <small>{detail}</small>}</span>
+                </button></li>
+              }}</For>
+            </ul>
+          </Show>
+        </Show>
       </div>
       <span class="split-line"/>
       <div

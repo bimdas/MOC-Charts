@@ -20,6 +20,7 @@ import { Select } from '../../component'
 
 import { getLastLineSettings, getLineStyles, isEditableLine, saveLastLineSettings, TrendLineExtendData } from '../../extension/lineSettings'
 import { positionTool } from '../../extension/position'
+import type { FibExtendData } from '../../extension/fibonacciSegment'
 
 export interface OverlaySettingModalProps {
     locale: string
@@ -35,7 +36,9 @@ export function canEditDrawingSettings(name: string): boolean {
     return name === 'fibonacciSegment' || isEditableLine(name) || !!positionTool(name)
 }
 
-export const defaultFibonacciExtendData = {
+type FibSettings = FibExtendData & { levels: NonNullable<FibExtendData['levels']> }
+
+export const defaultFibonacciExtendData: FibSettings = {
     levels: [
         { value: 0, color: '#787B86', visible: true },
         { value: 0.236, color: '#F23645', visible: true },
@@ -53,7 +56,7 @@ export const defaultFibonacciExtendData = {
 
 const LAST_FIB_SETTINGS_KEY = 'klinecharts_fib_last_settings'
 
-export function getLastFibSettings(): any {
+export function getLastFibSettings(): FibSettings {
     try {
         const saved = localStorage.getItem(LAST_FIB_SETTINGS_KEY)
         if (saved) return JSON.parse(saved)
@@ -61,7 +64,7 @@ export function getLastFibSettings(): any {
     return utils.clone(defaultFibonacciExtendData)
 }
 
-function saveLastFibSettings(data: any): void {
+function saveLastFibSettings(data: FibSettings): void {
     try {
         localStorage.setItem(LAST_FIB_SETTINGS_KEY, JSON.stringify(data))
     } catch (e) { }
@@ -78,6 +81,13 @@ const PRESET_COLORS = [
     '#00BCD4'  // Cyan
 ]
 
+const FibColorPicker: Component<{ label: string, color: string, onColorChange: (color: string) => void }> = props => (
+    <label class="fib-color-picker" title={props.label} style={{ 'background-color': props.color }}>
+        <input type="color" aria-label={props.label} value={props.color}
+            onInput={event => props.onColorChange(event.currentTarget.value)} />
+    </label>
+)
+
 const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
     let panelRef: HTMLDivElement | undefined
 
@@ -89,7 +99,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
     const initialOverlayStyles = utils.clone(props.overlay.styles || {})
 
     // ================= Fibonacci State =================
-    const initialFibSettings = (): any => {
+    const initialFibSettings = (): FibSettings => {
         const last = getLastFibSettings()
         const overlayExtend = props.overlay.extendData || {}
         return {
@@ -98,17 +108,17 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
             ...overlayExtend
         }
     }
-    const initialFibData = utils.clone(
+    const initialFibData: FibSettings = utils.clone(
         props.overlay.extendData?.levels ? props.overlay.extendData : initialFibSettings()
     )
     const [fibExtendData, setFibExtendData] = createSignal(utils.clone(initialFibData))
-    const [fibTemplates, setFibTemplates] = createSignal<Array<{ name: string, data: any }>>([])
+    const [fibTemplates, setFibTemplates] = createSignal<Array<{ name: string, data: FibSettings }>>([])
     const [selectedFibTemplate, setSelectedFibTemplate] = createSignal<string>('Select...')
     const [showSaveFibTemplate, setShowSaveFibTemplate] = createSignal(false)
     const [newFibTemplateName, setNewFibTemplateName] = createSignal('')
 
     // Auto-apply live changes to Fibonacci retracement
-    const updateFibExtendData = (updater: (prev: any) => any) => {
+    const updateFibExtendData = (updater: (prev: FibSettings) => FibSettings) => {
         const next = updater(fibExtendData())
         setFibExtendData(next)
         props.onLiveUpdate?.(next)
@@ -1169,7 +1179,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                                     { key: 'left', label: 'Left' },
                                     { key: 'center', label: 'Center' },
                                     { key: 'right', label: 'Right' }
-                                ]}>
+                                ] as const}>
                                     {(item) => {
                                         const isActive = () => (fibExtendData().labelAlignment || 'right') === item.key
                                         return (
@@ -1229,7 +1239,7 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                                     { key: 'top', label: 'Top' },
                                     { key: 'middle', label: 'Middle' },
                                     { key: 'bottom', label: 'Bottom' }
-                                ]}>
+                                ] as const}>
                                     {(item) => {
                                         const isActive = () => (fibExtendData().labelPosition || 'top') === item.key
                                         return (
@@ -1270,17 +1280,27 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                             'box-sizing': 'border-box'
                         }}
                     >
-                        <span
-                            style={{
-                                'font-size': '11px',
-                                'font-weight': '600',
-                                color: '#848e9c',
-                                'text-transform': 'uppercase',
-                                'letter-spacing': '0.5px'
-                            }}
-                        >
-                            Levels
-                        </span>
+                        <div class="fib-levels-heading">
+                            <span class="fib-levels-title">Levels</span>
+                            <div class="fib-shared-color">
+                                <label class="fib-one-color-toggle">
+                                    <input type="checkbox" checked={!!fibExtendData().useOneColor} onChange={event => {
+                                        const useOneColor = event.currentTarget.checked
+                                        updateFibExtendData(prev => ({
+                                            ...prev,
+                                            useOneColor,
+                                            sharedColor: prev.sharedColor ?? prev.levels.find(level => level.visible)?.color
+                                                ?? prev.levels[0]?.color ?? PRESET_COLORS[0]
+                                        }))
+                                    }} />
+                                    Use one color
+                                </label>
+                                <Show when={fibExtendData().useOneColor}>
+                                    <FibColorPicker label="Pick shared color" color={fibExtendData().sharedColor ?? PRESET_COLORS[0]}
+                                        onColorChange={sharedColor => updateFibExtendData(prev => ({ ...prev, sharedColor }))} />
+                                </Show>
+                            </div>
+                        </div>
                         <div
                             class="custom-fib-scrollbar"
                             style={{
@@ -1370,49 +1390,15 @@ const OverlaySettingModal: Component<OverlaySettingModalProps> = props => {
                                             }}
                                         />
 
-                                        {/* Color Swatch Trigger */}
-                                        <label
-                                            title="Pick level color"
-                                            style={{
-                                                position: 'relative',
-                                                width: '24px',
-                                                height: '24px',
-                                                'border-radius': '5px',
-                                                border: '2px solid rgba(255, 255, 255, 0.25)',
-                                                cursor: 'pointer',
-                                                overflow: 'hidden',
-                                                'background-color': level.color,
-                                                'box-shadow': '0 1px 3px rgba(0,0,0,0.4)',
-                                                display: 'inline-block',
-                                                'flex-shrink': '0',
-                                                'box-sizing': 'border-box'
-                                            }}
-                                        >
-                                            <input
-                                                type="color"
-                                                value={level.color}
-                                                style={{
-                                                    position: 'absolute',
-                                                    top: '-10px',
-                                                    left: '-10px',
-                                                    width: '50px',
-                                                    height: '50px',
-                                                    opacity: '0',
-                                                    cursor: 'pointer',
-                                                    padding: '0',
-                                                    margin: '0',
-                                                    border: 'none'
-                                                }}
-                                                onInput={(e: any) => {
-                                                    const colorVal = e.target.value
-                                                    updateFibExtendData(prev => {
-                                                        const newLevels = [...prev.levels]
-                                                        newLevels[index()] = { ...newLevels[index()], color: colorVal }
-                                                        return { ...prev, levels: newLevels }
-                                                    })
-                                                }}
-                                            />
-                                        </label>
+                                        <Show when={!fibExtendData().useOneColor}>
+                                            <FibColorPicker label={`Color for level ${level.value}`} color={level.color} onColorChange={color => {
+                                                updateFibExtendData(prev => {
+                                                    const newLevels = [...prev.levels]
+                                                    newLevels[index()] = { ...newLevels[index()], color }
+                                                    return { ...prev, levels: newLevels }
+                                                })
+                                            }} />
+                                        </Show>
 
                                         {/* Remove Level */}
                                         <span

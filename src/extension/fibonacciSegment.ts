@@ -20,8 +20,10 @@ interface FibLevel {
   visible: boolean
 }
 
-interface FibExtendData {
+export interface FibExtendData {
   levels?: FibLevel[]
+  useOneColor?: boolean
+  sharedColor?: string
   extendLeft?: boolean
   extendRight?: boolean
   labelAlignment?: 'left' | 'center' | 'right'
@@ -74,6 +76,7 @@ const fibonacciSegment: OverlayTemplate<any> = {
 
     const extendData: FibExtendData = overlay.extendData || defaultExtendData
     const levels = extendData.levels || defaultExtendData.levels || []
+    const sharedColor = extendData.useOneColor ? extendData.sharedColor : undefined
 
     if (coordinates.length > 1 && coordinates[0] && coordinates[1]) {
       // 1. Safely resolve prices for Point 0 and Point 1 even if points[1] is not yet in overlay.points during drawing
@@ -92,6 +95,7 @@ const fibonacciSegment: OverlayTemplate<any> = {
       levels.forEach((level: FibLevel) => {
         if (!level.visible) return
 
+        const color = sharedColor ?? level.color
         const percent = level.value
         const y = coordinates[1].y + yDif * percent
         const rawPrice = p1Val + valueDif * percent
@@ -136,7 +140,7 @@ const fibonacciSegment: OverlayTemplate<any> = {
         figures.push({
           type: 'line',
           attrs: { coordinates: [{ x: startX, y }, { x: endX, y }] },
-          styles: { style: 'solid', color: level.color }
+          styles: { style: 'solid', color }
         })
 
         figures.push({
@@ -150,7 +154,7 @@ const fibonacciSegment: OverlayTemplate<any> = {
             baseline: textBaseline
           },
           styles: {
-            color: level.color,
+            color,
             paddingLeft: 0,
             paddingRight: 0,
             paddingTop: 0,

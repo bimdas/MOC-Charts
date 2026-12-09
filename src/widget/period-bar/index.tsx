@@ -34,8 +34,9 @@ export interface PeriodBarProps {
   tradeMarkersVisible?: boolean
   onTradeMarkersToggle?: () => void
   drawingHistory?: DrawingHistoryControls
-  selectedDrawing?: { locked: boolean, hasSettings: boolean, hasPriceAlert: boolean }
+  selectedDrawing?: { locked: boolean, hidden: boolean, canChangeVisibility: boolean, hasSettings: boolean, hasPriceAlert: boolean }
   onToggleDrawingLock: () => void
+  onToggleDrawingVisibility: () => void
   onSelectedDrawingSettings: () => void
   onDeleteSelectedDrawing: () => void
   onAddSelectedPriceAlert: () => void
@@ -212,6 +213,18 @@ const PeriodBar: Component<PeriodBarProps> = props => {
               <path d="M12 14.5v2" />
             </svg>
           </button>
+          <Show when={props.selectedDrawing?.canChangeVisibility}>
+            <button type="button" aria-label={i18n('hide_selected_drawing', props.locale)}
+              aria-pressed={props.selectedDrawing?.hidden === true}
+              title={i18n(props.selectedDrawing?.hidden ? 'show_selected_drawing' : 'hide_selected_drawing', props.locale)}
+              onClick={props.onToggleDrawingVisibility}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z" />
+                <circle cx="12" cy="12" r="2.5" />
+                <Show when={props.selectedDrawing?.hidden}><path d="M3 3l18 18" /></Show>
+              </svg>
+            </button>
+          </Show>
           <Show when={props.selectedDrawing?.hasSettings}>
             <button type="button" aria-label={i18n('drawing_settings', props.locale)}
               title={i18n('drawing_settings', props.locale)} onClick={props.onSelectedDrawingSettings}>

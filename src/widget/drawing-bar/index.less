@@ -80,6 +80,42 @@
         }
       }
     }
+
+    .hidden-drawings-toggle {
+      width: 13px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      opacity: 1;
+      cursor: pointer;
+
+      svg { width: 6px; height: 9px; }
+    }
+
+    .hidden-drawings-list {
+      top: auto;
+      bottom: 0;
+      max-height: min(260px, 45vh);
+
+      li { padding: 0; }
+
+      button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 4px 12px;
+        border: 0;
+        background: transparent;
+        color: var(--klinecharts-pro-text-color);
+        font: inherit;
+        text-align: start;
+        cursor: pointer;
+      }
+
+      small { display: block; color: var(--klinecharts-pro-text-second-color); }
+    }
     
     &:hover {
       .icon-arrow {

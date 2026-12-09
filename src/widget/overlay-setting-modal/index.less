@@ -483,6 +483,68 @@
         }
     }
 
+    .fib-levels-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 24px;
+    }
+
+    .fib-levels-title {
+        font-size: 11px;
+        font-weight: 600;
+        color: #848e9c;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .fib-shared-color,
+    .fib-one-color-toggle {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .fib-one-color-toggle {
+        font-size: 12px;
+        cursor: pointer;
+
+        input {
+            width: 14px;
+            height: 14px;
+            margin: 0;
+            accent-color: #2962ff;
+            cursor: inherit;
+        }
+    }
+
+    .fib-color-picker {
+        display: block;
+        position: relative;
+        width: 24px;
+        height: 24px;
+        flex-shrink: 0;
+        border: 2px solid rgba(255, 255, 255, 0.25);
+        border-radius: 5px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+        box-sizing: border-box;
+
+        &:focus-within {
+            outline: 2px solid #6b9dff;
+            outline-offset: 1px;
+        }
+
+        input {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+        }
+    }
+
     /* Custom Slim Scrollbar for Fibonacci Levels */
     .custom-fib-scrollbar {
         &::-webkit-scrollbar {

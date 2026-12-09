@@ -33,7 +33,7 @@ import {
 import { getLastFibSettings, canEditDrawingSettings } from './widget/overlay-setting-modal'
 import PositionSettings from './widget/overlay-setting-modal/position'
 import { positionTool, validPosition } from './extension/position'
-import { getLastLineSettings, getLineStyles } from './extension/lineSettings'
+import { getLastLineSettings, getLineStyles, isEditableLine } from './extension/lineSettings'
 import { createLinePriceBadge, isHorizontalLine } from './extension/linePriceBadge'
 import { DRAWING_GROUP_ID } from './widget/drawing-bar'
 
@@ -42,6 +42,7 @@ import { translateTimezone } from './widget/timezone-modal/data'
 import { SymbolInfo, Period, ChartProOptions, ChartPro, DrawingHistoryControls } from './types'
 
 const drawingHandleSizes = { radius: 3, borderSize: 1.5, activeRadius: 4, activeBorderSize: 1.5 }
+const supportsDrawingVisibility = (name: string) => isEditableLine(name) || name.startsWith('fibonacci')
 
 export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'onDataReady' | 'onPeriodChange' | 'onIndicatorChange' | 'tradeMarkersVisible' | 'onTradeMarkersToggle' | 'onPriceAlert' | 'onPositionTrade'>> {
   ref: (chart: ChartPro) => void
@@ -153,7 +154,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   const [selectedOverlayId, setSelectedOverlayId] = createSignal<string>('')
   let contextDrawing: Overlay | undefined
-  const [selectedDrawingRevision, setSelectedDrawingRevision] = createSignal(0)
+  const [drawingRevision, setDrawingRevision] = createSignal(0)
   const [drawingHistory, setDrawingHistory] = createSignal<DrawingHistoryControls>()
 
   const [symbolSearchModalVisible, setSymbolSearchModalVisible] = createSignal(false)
@@ -175,16 +176,22 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const getSelectedDrawing = () => {
     const id = selectedOverlayId()
     const overlay = id ? widget?.getOverlays({ id })[0] : undefined
-    return overlay?.currentStep === -1 && overlay.visible && overlay.name !== 'ruler' ? overlay : undefined
+    return overlay?.currentStep === -1 && overlay.name !== 'ruler' && (overlay.visible || supportsDrawingVisibility(overlay.name)) ? overlay : undefined
   }
   const selectedDrawing = createMemo(() => {
-    selectedDrawingRevision()
+    drawingRevision()
     const overlay = getSelectedDrawing()
     if (overlay) return {
       locked: overlay.lock,
+      hidden: !overlay.visible,
+      canChangeVisibility: supportsDrawingVisibility(overlay.name),
       hasSettings: canEditDrawingSettings(overlay.name),
       hasPriceAlert: !!props.onPriceAlert && horizontalDrawingPrice(overlay) !== undefined
     }
+  })
+  const hiddenDrawings = createMemo(() => {
+    drawingRevision()
+    return widget?.getOverlays().filter(overlay => !overlay.visible && overlay.currentStep === -1 && supportsDrawingVisibility(overlay.name)) ?? []
   })
 
   function horizontalDrawingPrice (overlay: Overlay | undefined): number | undefined {
@@ -209,6 +216,11 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
   const toggleDrawingLock = () => {
     const overlay = getSelectedDrawing()
     if (overlay) widget?.overrideOverlay({ id: overlay.id, lock: !overlay.lock })
+  }
+
+  const toggleDrawingVisibility = () => {
+    const overlay = getSelectedDrawing()
+    if (overlay && supportsDrawingVisibility(overlay.name)) widget?.overrideOverlay({ id: overlay.id, visible: !overlay.visible })
   }
 
   const isLockedDrawing = (overlay: Overlay) => overlay.currentStep === -1 && overlay.lock
@@ -323,6 +335,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       onDrawEnd(event) {
         restorePointFigures?.()
         restorePointFigures = undefined
+        if (!event.overlay.visible && supportsDrawingVisibility(event.overlay.name)) {
+          setDrawingRevision(revision => revision + 1)
+        }
         if (positionTool(event.overlay.name) && event.overlay.points.length !== 4) {
           event.chart.removeOverlay({ id: event.overlay.id })
         }
@@ -348,6 +363,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       }),
       onRemoved(event) {
         if (selectedOverlayId() === event.overlay.id) setSelectedOverlayId('')
+        if (!event.overlay.visible && supportsDrawingVisibility(event.overlay.name)) {
+          queueMicrotask(() => setDrawingRevision(revision => revision + 1))
+        }
         // The core chart retains removed overlays in its hit state. Clear those
         // references so a drawing restored by Undo can be selected by the same ID.
         const store = (event.chart as any).getChartStore()
@@ -778,14 +796,19 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         const valueWithHandlers = Array.isArray(value)
           ? value.map(item => restoreOverlayEventHandlers(item))
           : restoreOverlayEventHandlers(value)
-        return createOverlay(valueWithHandlers)
+        const result = createOverlay(valueWithHandlers)
+        const items = Array.isArray(value) ? value : [value]
+        if (items.some(item => typeof item !== 'string' && item.visible === false && supportsDrawingVisibility(item.name))) {
+          setDrawingRevision(revision => revision + 1)
+        }
+        return result
       }
       const overrideOverlay = widget.overrideOverlay.bind(widget)
       widget.overrideOverlay = options => {
         const result = overrideOverlay(options)
         const selected = selectedOverlayId()
-        if (selected && (!options.id || options.id === selected) && (options.lock !== undefined || options.visible !== undefined)) {
-          setSelectedDrawingRevision(revision => revision + 1)
+        if (options.visible !== undefined || (selected && (!options.id || options.id === selected) && options.lock !== undefined)) {
+          setDrawingRevision(revision => revision + 1)
         }
         return result
       }
@@ -1095,6 +1118,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         drawingHistory={drawingHistory()}
         selectedDrawing={selectedDrawing()}
         onToggleDrawingLock={toggleDrawingLock}
+        onToggleDrawingVisibility={toggleDrawingVisibility}
         onSelectedDrawingSettings={() => openDrawingSettings(getSelectedDrawing())}
         onDeleteSelectedDrawing={removeSelectedDrawing}
         onAddSelectedPriceAlert={addSelectedPriceAlert}
@@ -1190,6 +1214,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
             locale={props.locale}
             drawingOptions={drawingOptions()}
             activeDrawingName={activeDrawing()?.name}
+            hiddenDrawings={hiddenDrawings()}
+            onShowDrawing={id => widget?.overrideOverlay({ id, visible: true })}
             onDrawingItemClick={selectDrawingTool}
             onModeChange={mode => {
               setDrawingOptions(options => ({ ...options, mode }))
