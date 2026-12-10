@@ -108,6 +108,7 @@ export default class KLineChartPro implements ChartPro {
           tradeMarkersVisible={options.tradeMarkersVisible}
           onTradeMarkersToggle={options.onTradeMarkersToggle}
           onPriceAlert={options.onPriceAlert}
+          onTrendlineAlert={options.onTrendlineAlert}
           onPositionTrade={options.onPositionTrade}
           datafeed={options.datafeed}
           onDataReady={options.onDataReady}

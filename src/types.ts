@@ -62,6 +62,7 @@ export interface ChartProOptions {
   tradeMarkersVisible?: boolean
   onTradeMarkersToggle?: () => void
   onPriceAlert?: (price: number, context?: { x: number, y: number }) => void
+  onTrendlineAlert?: (line: { firstTime: number, firstPrice: number, secondTime: number, secondPrice: number }, context?: { x: number, y: number }) => void
   onPositionTrade?: (position: {
     side: 'Buy' | 'Sell'
     entry: number

@@ -44,7 +44,7 @@ import { SymbolInfo, Period, ChartProOptions, ChartPro, DrawingHistoryControls }
 const drawingHandleSizes = { radius: 3, borderSize: 1.5, activeRadius: 4, activeBorderSize: 1.5 }
 const supportsDrawingVisibility = (name: string) => isEditableLine(name) || name.startsWith('fibonacci')
 
-export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'onDataReady' | 'onPeriodChange' | 'onIndicatorChange' | 'tradeMarkersVisible' | 'onTradeMarkersToggle' | 'onPriceAlert' | 'onPositionTrade'>> {
+export interface ChartProComponentProps extends Required<Omit<ChartProOptions, 'container' | 'onDataReady' | 'onPeriodChange' | 'onIndicatorChange' | 'tradeMarkersVisible' | 'onTradeMarkersToggle' | 'onPriceAlert' | 'onTrendlineAlert' | 'onPositionTrade'>> {
   ref: (chart: ChartPro) => void
   onDataReady?: () => void
   onPeriodChange?: (period: Period) => void
@@ -52,6 +52,7 @@ export interface ChartProComponentProps extends Required<Omit<ChartProOptions, '
   tradeMarkersVisible?: boolean
   onTradeMarkersToggle?: () => void
   onPriceAlert?: ChartProOptions['onPriceAlert']
+  onTrendlineAlert?: ChartProOptions['onTrendlineAlert']
   onPositionTrade?: ChartProOptions['onPositionTrade']
 }
 
@@ -186,7 +187,8 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       hidden: !overlay.visible,
       canChangeVisibility: supportsDrawingVisibility(overlay.name),
       hasSettings: canEditDrawingSettings(overlay.name),
-      hasPriceAlert: !!props.onPriceAlert && horizontalDrawingPrice(overlay) !== undefined
+      hasPriceAlert: (!!props.onPriceAlert && horizontalDrawingPrice(overlay) !== undefined) ||
+        (!!props.onTrendlineAlert && !!trendlineAlertPoints(overlay))
     }
   })
   const hiddenDrawings = createMemo(() => {
@@ -201,8 +203,30 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   }
 
+  function trendlineAlertPoints (overlay: Overlay | undefined) {
+    if (overlay?.paneId !== 'candle_pane' || overlay.currentStep !== -1 ||
+        !['segment', 'rayLine', 'straightLine'].includes(overlay.name)) return
+    const points = overlay.points.slice(0, 2).map(({ timestamp, value }) => ({ time: timestamp, price: value }))
+    const [a, b] = points
+    if (!a || !b || typeof a.time !== 'number' || typeof b.time !== 'number' ||
+        !Number.isSafeInteger(a.time) || !Number.isSafeInteger(b.time) || a.time <= 0 || b.time <= 0 || a.time === b.time ||
+        typeof a.price !== 'number' || typeof b.price !== 'number' ||
+        !Number.isFinite(a.price) || !Number.isFinite(b.price) || a.price <= 0 || b.price <= 0) return
+    // A backwards ray has no forward projection consistent with the drawing.
+    if (overlay.name === 'rayLine' && b.time < a.time) return
+    return a.time < b.time
+      ? { firstTime: a.time, firstPrice: a.price, secondTime: b.time, secondPrice: b.price }
+      : { firstTime: b.time, firstPrice: b.price, secondTime: a.time, secondPrice: a.price }
+  }
+
   const addSelectedPriceAlert = () => {
-    const price = horizontalDrawingPrice(getSelectedDrawing())
+    const drawing = getSelectedDrawing()
+    const line = trendlineAlertPoints(drawing)
+    if (line && props.onTrendlineAlert) {
+      props.onTrendlineAlert(line)
+      return
+    }
+    const price = horizontalDrawingPrice(drawing)
     if (price !== undefined) props.onPriceAlert?.(price)
   }
 
@@ -240,6 +264,23 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     removeSelectedDrawing()
   }
 
+  const trendlineAtPointer = (chart: Chart, paneId: string, x: number, y: number) => {
+    return chart.getOverlays({ paneId }).reverse().find(overlay => {
+      if (!overlay.visible || !trendlineAlertPoints(overlay)) return false
+      const pixels = chart.convertToPixel(overlay.points, { paneId })
+      if (!Array.isArray(pixels)) return false
+      const [a, b] = pixels
+      if (a?.x === undefined || a.y === undefined || b?.x === undefined || b.y === undefined) return false
+      const dx = b.x - a.x, dy = b.y - a.y
+      const lengthSquared = dx * dx + dy * dy
+      if (!lengthSquared) return false
+      let along = ((x - a.x) * dx + (y - a.y) * dy) / lengthSquared
+      if (overlay.name === 'segment') along = Math.min(1, Math.max(0, along))
+      if (overlay.name === 'rayLine') along = Math.max(0, along)
+      return Math.hypot(x - (a.x + along * dx), y - (a.y + along * dy)) <= 7
+    })
+  }
+
   const openPriceContext = (event: MouseEvent) => {
     const drawing = contextDrawing
     contextDrawing = undefined
@@ -260,9 +301,16 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
         return
       }
     }
-    if (!props.onPriceAlert) return
     const rect = plot.getBoundingClientRect()
-    const points = chart.convertFromPixel([{ x: event.clientX - rect.left, y: event.clientY - rect.top }], { paneId })
+    const x = event.clientX - rect.left, y = event.clientY - rect.top
+    const line = props.onTrendlineAlert && trendlineAlertPoints(drawing ?? trendlineAtPointer(chart, paneId, x, y))
+    if (line && props.onTrendlineAlert) {
+      event.preventDefault()
+      props.onTrendlineAlert(line, { x: event.clientX, y: event.clientY })
+      return
+    }
+    if (!props.onPriceAlert) return
+    const points = chart.convertFromPixel([{ x, y }], { paneId })
     const price = horizontalDrawingPrice(drawing) ?? (Array.isArray(points) ? points[0]?.value : points.value)
     if (typeof price === 'number' && Number.isFinite(price) && price > 0) {
       event.preventDefault()
