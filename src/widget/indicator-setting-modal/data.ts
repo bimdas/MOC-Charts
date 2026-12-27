@@ -67,6 +67,22 @@ export default {
     { paramNameKey: 'EMA4', precision: 0, min: 1, styleKey: 'lines[3].color' },
     { paramNameKey: 'EMA5', precision: 0, min: 1, styleKey: 'lines[4].color' }
   ],
+  LIQUIDATION: [
+    { paramNameKey: 'heat_opacity', precision: 0, min: 1, max: 100, default: 85 },
+    { paramNameKey: 'liq_cutoff', precision: 0, min: 0, max: 99, default: 10 },
+    { paramNameKey: 'liq_window', default: 90 },
+    { paramNameKey: 'liq_scale', default: '0', options: [
+      { value: '0', label: 'liq_loaded' },
+      { value: '1', label: 'liq_24h' }
+    ] },
+    { paramNameKey: 'liq_sweeps', toggle: true, default: 1 }
+  ],
+  LIQUIDITY: [
+    { paramNameKey: 'heat_opacity', precision: 0, min: 1, max: 100, default: 78 },
+    { paramNameKey: 'heat_floor', precision: 0, min: 0, default: 0 },
+    { paramNameKey: 'heat_profile', toggle: true, default: 1 },
+    { paramNameKey: 'heat_imbalance', toggle: true, default: 1 }
+  ],
   GUPPY: [
     ...[3, 5, 8, 10, 12, 15].map((value, index) => ({
       paramNameKey: `Trader EMA ${index + 1}`, precision: 0, min: 1, max: 1440, default: value
@@ -116,6 +132,21 @@ export default {
     { paramNameKey: 'RSI3', precision: 0, min: 1, styleKey: 'lines[2].color' },
     { paramNameKey: 'RSI4', precision: 0, min: 1, styleKey: 'lines[3].color' },
     { paramNameKey: 'RSI5', precision: 0, min: 1, styleKey: 'lines[4].color' }
+  ],
+  CVD: [
+    { paramNameKey: 'cvd_reset', default: 'auto', options: [
+      { value: 'auto', label: 'cvd_auto' },
+      { value: 'continuous', label: 'cvd_continuous' }
+    ] },
+    { paramNameKey: 'cvd_opt0', precision: 0, min: 1, max: 12, default: 3 },
+    { paramNameKey: 'cvd_opt1', precision: 0, min: 2, max: 500, default: 60 },
+    { paramNameKey: 'cvd_opt2', toggle: true, default: 1 },
+    { paramNameKey: 'cvd_opt3', toggle: true, default: 1 },
+    { paramNameKey: 'cvd_opt4', toggle: true, default: 1 },
+    { paramNameKey: 'cvd_opt5', toggle: true, default: 1 },
+    { paramNameKey: 'cvd_opt6', toggle: true, default: 1 },
+    { paramNameKey: 'cvd_opt7', toggle: true, default: 0 },
+    { paramNameKey: 'cvd_opt8', toggle: true, default: 0 }
   ],
   STOCH_RSI: [
     { paramNameKey: 'K', precision: 0, min: 1, default: 3 },

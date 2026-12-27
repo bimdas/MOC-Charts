@@ -94,5 +94,6 @@ export interface ChartPro {
   getPeriod(): Period
   setTradeMarkersVisible(visible: boolean): void
   getTradeMarkersVisible(): boolean
+  indicatorAction(id: string, action: 'toggle-visibility' | 'setting' | 'close'): void
   setDrawingHistory(history?: DrawingHistoryControls): void
 }

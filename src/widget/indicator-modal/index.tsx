@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Component, createMemo } from 'solid-js'
+import { Component } from 'solid-js'
 
 import { Modal, List, Checkbox } from '../../component'
 
@@ -37,6 +37,18 @@ export interface IndicatorModalProps {
 
 const IndicatorModal: Component<IndicatorModalProps> = props => {
 
+  const row = (name: string, checked: boolean, paneId: string, change: OnIndicatorChange) => (
+    <li class="row" onClick={() => change({ name, paneId, added: !checked })}>
+      <Checkbox checked={checked} label={i18n(name.toLowerCase(), props.locale)}/>
+    </li>
+  )
+  const mainRow = (name: string) =>
+    row(name, props.mainIndicators.includes(name), 'candle_pane', props.onMainIndicatorChange)
+  const subRow = (name: string) => {
+    const panes = props.subIndicators as Record<string, string>
+    return row(name, name in panes, panes[name] ?? '', props.onSubIndicatorChange)
+  }
+
   return (
     <Modal
       class="klinecharts-pro-scrollable-indicator-modal"
@@ -45,45 +57,20 @@ const IndicatorModal: Component<IndicatorModalProps> = props => {
       onClose={props.onClose}>
       <List
         class="klinecharts-pro-indicator-modal-list">
+        <li class="title">{i18n('moc_indicator', props.locale)}</li>
+        {mainRow('LIQUIDITY')}
+        {mainRow('LIQUIDATION')}
+        {subRow('CVD')}
         <li class="title">{i18n('main_indicator', props.locale)}</li>
-        {
-          [
-            'MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI', 'GUPPY'
-          ].map(name => {
-            const checked = props.mainIndicators.includes(name)
-            return (
-              <li
-                class="row"
-                onClick={_ => {
-                  props.onMainIndicatorChange({ name, paneId: 'candle_pane', added: !checked })
-                }}>
-                <Checkbox checked={checked} label={i18n(name.toLowerCase(), props.locale)}/>
-              </li>
-            )
-          })
-        }
+        {['MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI', 'GUPPY'].map(mainRow)}
         <li class="title">{i18n('sub_indicator', props.locale)}</li>
-        {
-          [
-            'MA', 'EMA', 'VOL', 'MACD', 'BOLL', 'KDJ',
-            'RSI', 'STOCH_RSI', 'BIAS', 'BRAR', 'CCI', 'DMI',
-            'CR', 'PSY', 'DMA', 'TRIX', 'OBV',
-            'VR', 'WR', 'MTM', 'EMV', 'SAR',
-            'SMA', 'ROC', 'PVT', 'BBI', 'AO'
-          ].map(name => {
-            const checked = name in props.subIndicators
-            return (
-              <li
-                class="row"
-                onClick={_ => {
-                  // @ts-expect-error
-                  props.onSubIndicatorChange({ name, paneId: props.subIndicators[name] ?? '', added: !checked });
-                }}>
-                <Checkbox checked={checked} label={i18n(name.toLowerCase(), props.locale)}/>
-              </li>
-            )
-          })
-        }
+        {[
+          'MA', 'EMA', 'VOL', 'MACD', 'BOLL', 'KDJ',
+          'RSI', 'STOCH_RSI', 'BIAS', 'BRAR', 'CCI', 'DMI',
+          'CR', 'PSY', 'DMA', 'TRIX', 'OBV',
+          'VR', 'WR', 'MTM', 'EMV', 'SAR',
+          'SMA', 'ROC', 'PVT', 'BBI', 'AO'
+        ].map(subRow)}
       </List>
     </Modal>
   )

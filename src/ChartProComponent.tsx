@@ -22,6 +22,7 @@ import {
 
 import lodashSet from 'lodash/set'
 import lodashClone from 'lodash/cloneDeep'
+import { readWindowDays, saveWindowDays, windowDays } from './liquidationWindow'
 
 import { SelectDataSourceItem, Loading } from './component'
 
@@ -80,6 +81,8 @@ function fromCorePeriod(period: CorePeriod, periods: Period[]): Period {
   }
 }
 
+const liquidationScaleKey = 'moc_liquidation_scale'
+
 function createIndicator(widget: Nullable<Chart>, indicatorName: string, isStack?: boolean, paneOptions?: Partial<PaneOptions>, period?: Period): Nullable<string> {
   if (!widget) return null
 
@@ -94,15 +97,35 @@ function createIndicator(widget: Nullable<Chart>, indicatorName: string, isStack
   if (!indicator) return null
 
   const createTooltipDataSource = indicator.createTooltipDataSource
+  let scaleParams: Array<number | string> | undefined
+  if (indicatorName === 'CVD') {
+    try {
+      const saved = JSON.parse(localStorage.getItem('moc.cvd.v1') ?? 'null')
+      if (Array.isArray(saved) && saved.length === indicator.calcParams.length &&
+        ['auto', 'continuous'].includes(saved[0]) && saved.slice(1).every(Number.isFinite)) scaleParams = saved
+    } catch { /* Defaults when storage is unavailable */ }
+  }
+  if (indicatorName === 'LIQUIDATION') {
+    scaleParams = indicator.calcParams.map(Number)
+    scaleParams[2] = readWindowDays()
+    try {
+      scaleParams[4] = localStorage.getItem('moc_liquidation_sweeps') === '0' ? 0 : 1
+      if (localStorage.getItem(liquidationScaleKey) === '1') {
+        scaleParams[3] = 1
+      }
+    } catch { /* Storage may be disabled. */ }
+  }
   widget.overrideIndicator({
     id,
     name: indicatorName,
+    ...(scaleParams ? { calcParams: scaleParams } : {}),
     createTooltipDataSource: params => {
       const tooltip = createTooltipDataSource?.(params)
       const features = tooltip?.features ?? params.chart.getStyles().indicator.tooltip.features
       // KLineCharts keeps its generated title and legends when these fields are omitted.
       return {
         ...tooltip,
+        ...(indicatorName === 'CVD' ? { calcParamsText: '' } : {}),
         features: features.map(feature => feature.id === 'toggle-visibility'
           ? { ...feature, content: { family: 'icomoon', code: params.indicator.visible ? '\ue903' : '\ue901' } }
           : feature)
@@ -123,12 +146,27 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
 
   const [theme, setTheme] = createSignal(props.theme)
   const [styles, setStyles] = createSignal(props.styles)
+  const legendKey = 'moc.chart.legendHidden'
+  let initiallyHidden = false
+  try { initiallyHidden = localStorage.getItem(legendKey) === '1' } catch { /* Storage unavailable */ }
+  const [legendHidden, setLegendHidden] = createSignal(initiallyHidden)
+  const toggleLegend = () => {
+    const hidden = setLegendHidden(value => !value)
+    try { localStorage.setItem(legendKey, hidden ? '1' : '0') } catch { /* Session only */ }
+  }
   const [locale, setLocale] = createSignal(props.locale)
 
   const [symbol, setSymbol] = createSignal(props.symbol)
   const [period, setPeriod] = createSignal(props.period)
   const [indicatorModalVisible, setIndicatorModalVisible] = createSignal(false)
   const [mainIndicators, setMainIndicators] = createSignal([...(props.mainIndicators!)])
+  const [liquidationDays, setLiquidationDays] = createSignal(readWindowDays())
+  function rememberWindow(value: unknown) {
+    const days = windowDays(value)
+    setLiquidationDays(days)
+    saveWindowDays(days)
+    return days
+  }
   const [subIndicators, setSubIndicators] = createSignal({})
 
   const [timezoneModalVisible, setTimezoneModalVisible] = createSignal(false)
@@ -425,7 +463,28 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     }
   }
 
+  // The chart legend and Object Tree must update the same picker and saved lists.
+  function indicatorAction(id: string, action: string) {
+    const indicator = widget?.getIndicators({ id })[0]
+    if (!indicator || !widget) return
+    const { name, paneId, visible, calcParams } = indicator
+    if (action === 'toggle-visibility') {
+      widget.overrideIndicator({ id, name, visible: !visible })
+    } else if (action === 'setting') {
+      setIndicatorSettingModalParams({ visible: true, indicatorName: name, paneId, calcParams: calcParams as any[] })
+    } else if (action === 'close' && widget.removeIndicator({ id })) {
+      if (paneId === 'candle_pane') {
+        setMainIndicators(mainIndicators().filter(item => item !== name))
+      } else {
+        const remaining: Record<string, string> = { ...subIndicators() }
+        delete remaining[name]
+        setSubIndicators(remaining)
+      }
+    }
+  }
+
   props.ref({
+    indicatorAction,
     getWidget: () => widget,
     setTheme,
     getTheme: () => theme(),
@@ -930,37 +989,9 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
     widget?.setSymbol(toCoreSymbol(symbol()))
     widget?.setPeriod(toCorePeriod(period()))
 
-    widget?.subscribeAction('onIndicatorTooltipFeatureClick', (eventData) => {
-      const data = eventData as { paneId: string, feature: { id: string }, indicator?: Indicator }
-      if (data.indicator) {
-        switch (data.feature.id) {
-          case 'toggle-visibility': {
-            const { id, name, visible } = data.indicator
-            widget?.overrideIndicator({ id, name, visible: !visible })
-            break
-          }
-          case 'setting': {
-            setIndicatorSettingModalParams({
-              visible: true, indicatorName: data.indicator.name, paneId: data.paneId, calcParams: data.indicator.calcParams as any[]
-            })
-            break
-          }
-          case 'close': {
-            if (data.paneId === 'candle_pane') {
-              const newMainIndicators = [...mainIndicators()]
-              widget?.removeIndicator({ id: data.indicator.id })
-              newMainIndicators.splice(newMainIndicators.indexOf(data.indicator.name), 1)
-              setMainIndicators(newMainIndicators)
-            } else {
-              const newIndicators = { ...subIndicators() }
-              widget?.removeIndicator({ id: data.indicator.id })
-              // @ts-expect-error
-              delete newIndicators[data.indicator.name]
-              setSubIndicators(newIndicators)
-            }
-          }
-        }
-      }
+    widget?.subscribeAction('onIndicatorTooltipFeatureClick', eventData => {
+      const data = eventData as { feature: { id: string }, indicator?: Indicator }
+      if (data.indicator) indicatorAction(data.indicator.id, data.feature.id)
     })
   })
 
@@ -1054,6 +1085,17 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       widget?.setStyles(styles())
       setWidgetDefaultStyles(lodashClone(widget!.getStyles()))
     }
+  })
+
+  createEffect(() => {
+    // Reapply after chart theme and style changes, including on fullscreen charts.
+    theme()
+    const defaults = styles()
+    const hidden = legendHidden()
+    widget?.setStyles({
+      candle: { tooltip: { showRule: hidden ? 'none' : defaults?.candle?.tooltip?.showRule ?? 'always' } },
+      indicator: { tooltip: { showRule: hidden ? 'none' : defaults?.indicator?.tooltip?.showRule ?? 'always' } }
+    })
   })
 
   createEffect(() => {
@@ -1153,11 +1195,31 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
           onClose={() => { setIndicatorSettingModalParams({ visible: false, indicatorName: '', paneId: '', calcParams: [] }) }}
           onConfirm={(params) => {
             const modalParams = indicatorSettingModalParams()
+            if (modalParams.indicatorName === 'LIQUIDATION') {
+              params[2] = rememberWindow(params[2])
+              params[3] = Number(params[3]) === 1 ? 1 : 0
+              try { localStorage.setItem('moc_liquidation_sweeps', String(params[4])) } catch { /* Session only */ }
+              try { localStorage.setItem(liquidationScaleKey, String(params[3])) } catch { /* Session only. */ }
+            }
+            if (modalParams.indicatorName === 'CVD') {
+              for (let i = 1; i < params.length; i++) params[i] = Number(params[i])
+              try { localStorage.setItem('moc.cvd.v1', JSON.stringify(params)) } catch { /* Session only */ }
+            }
             widget?.overrideIndicator({ name: modalParams.indicatorName, paneId: modalParams.paneId, calcParams: params })
           }}
         />
       </Show>
       <PeriodBar
+        liquidationDays={mainIndicators().includes('LIQUIDATION') ? liquidationDays() : undefined}
+        onLiquidationWindow={value => {
+          const indicator = widget?.getIndicators({ name: 'LIQUIDATION' })[0]
+          if (!indicator) return
+          const params = indicator.calcParams.slice()
+          params[2] = rememberWindow(value)
+          widget?.overrideIndicator({ id: indicator.id, name: indicator.name, calcParams: params })
+        }}
+        legendHidden={legendHidden()}
+        onLegendToggle={toggleLegend}
         locale={props.locale}
         symbol={symbol()}
         spread={drawingBarVisible()}

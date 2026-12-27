@@ -21,6 +21,7 @@ import { Modal, Input } from '../../component'
 import i18n from '../../i18n'
 
 import data from './data'
+import { liquidationWindows } from '../../liquidationWindow'
 
 export interface IndicatorSettingModalProps {
   locale: string
@@ -31,6 +32,7 @@ export interface IndicatorSettingModalProps {
 
 const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
   const [calcParams, setCalcParams] = createSignal(utils.clone(props.params.calcParams))
+  const [customWindow, setCustomWindow] = createSignal(!liquidationWindows.some(p => p.days === Number(calcParams()[2])))
 
   const getConfig: (name: string) => any[] = (name: string) => {
     // @ts-expect-error
@@ -39,9 +41,9 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
 
   return (
     <Modal
-      class={props.params.indicatorName === 'GUPPY' ? 'klinecharts-pro-scrollable-indicator-modal' : undefined}
+      class={['GUPPY', 'CVD'].includes(props.params.indicatorName) ? 'klinecharts-pro-scrollable-indicator-modal' : undefined}
       title={props.params.indicatorName === 'STOCH_RSI' ? i18n('stoch_rsi', props.locale) : props.params.indicatorName}
-      width={props.params.indicatorName === 'GUPPY' ? 390 : 360}
+      width={['GUPPY', 'CVD'].includes(props.params.indicatorName) ? 390 : 360}
       buttons={[
         {
           type: 'confirm',
@@ -64,7 +66,7 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
         }
       ]}
       onClose={props.onClose}>
-      <div class={`klinecharts-pro-indicator-setting-modal-content${props.params.indicatorName === 'GUPPY' ? ' guppy-settings' : ''}`}>
+      <div class={`klinecharts-pro-indicator-setting-modal-content${['GUPPY', 'CVD'].includes(props.params.indicatorName) ? ' guppy-settings' : ''}`}>
         {
           getConfig(props.params.indicatorName).map((d, i) => {
             const label = i18n(d.paramNameKey, props.locale)
@@ -73,7 +75,22 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
             return (
               <>
                 <span>{label}</span>
-                {d.options ? (
+                {d.paramNameKey === 'liq_window' ? (
+                  <div>
+                    <select class="indicator-setting-select" aria-label={label}
+                      value={customWindow() ? 'custom' : String(calcParams()[i])}
+                      onChange={event => {
+                        const value = event.currentTarget.value
+                        setCustomWindow(value === 'custom')
+                        updateParam(value === 'custom' ? Math.max(1, Number(calcParams()[i])) : Number(value))
+                      }}>
+                      {liquidationWindows.map(p => <option value={String(p.days)}>{p.label}</option>)}
+                      <option value="custom">Custom days</option>
+                    </select>
+                    {customWindow() && <Input style={{ width: '200px' }} value={calcParams()[i]}
+                      min={1} max={730} precision={0} onChange={updateParam}/>}
+                  </div>
+                ) : d.options ? (
                   <select
                     class="indicator-setting-select"
                     aria-label={label}
@@ -93,7 +110,7 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
                   />
                 ) : (
                   <Input
-                    style={{ width: props.params.indicatorName === 'GUPPY' ? '80px' : '200px' }}
+                    style={{ width: ['GUPPY', 'CVD'].includes(props.params.indicatorName) ? '80px' : '200px' }}
                     value={calcParams()[i] ?? ''}
                     precision={d.precision}
                     min={d.min}

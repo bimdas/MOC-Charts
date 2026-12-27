@@ -188,6 +188,10 @@ export default class KLineChartPro implements ChartPro {
     return this._chartApi?.getTradeMarkersVisible() ?? true
   }
 
+  indicatorAction(id: string, action: 'toggle-visibility' | 'setting' | 'close'): void {
+    this._chartApi?.indicatorAction(id, action)
+  }
+
   setDrawingHistory(history?: DrawingHistoryControls): void {
     this._chartApi?.setDrawingHistory(history)
   }

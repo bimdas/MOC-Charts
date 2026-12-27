@@ -17,8 +17,13 @@ import { Component, Show, createSignal, onMount, onCleanup } from 'solid-js'
 import { SymbolInfo, Period, DrawingHistoryControls } from '../../types'
 
 import i18n from '../../i18n'
+import { liquidationWindows } from '../../liquidationWindow'
 
 export interface PeriodBarProps {
+  liquidationDays?: number
+  onLiquidationWindow: (days: number) => void
+  legendHidden: boolean
+  onLegendToggle: () => void
   locale: string
   spread: boolean
   symbol: SymbolInfo
@@ -77,6 +82,16 @@ const PeriodBar: Component<PeriodBarProps> = props => {
           <path d="M192.037 287.953h640.124c17.673 0 32-14.327 32-32s-14.327-32-32-32H192.037c-17.673 0-32 14.327-32 32s14.327 32 32 32zM832.161 479.169H438.553c-17.673 0-32 14.327-32 32s14.327 32 32 32h393.608c17.673 0 32-14.327 32-32s-14.327-32-32-32zM832.161 735.802H192.037c-17.673 0-32 14.327-32 32s14.327 32 32 32h640.124c17.673 0 32-14.327 32-32s-14.327-32-32-32zM319.028 351.594l-160 160 160 160z"/>
         </svg>
       </div>
+      <button type="button" class="legend-toggle"
+        aria-label="Hide chart and indicator details"
+        aria-pressed={props.legendHidden}
+        title={props.legendHidden ? 'Show chart and indicator details' : 'Hide chart and indicator details'}
+        onClick={props.onLegendToggle}>
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path d={props.legendHidden ? 'M3 6l5 4 5-4' : 'M3 10l5-4 5 4'}
+            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
       <Show when={props.symbol}>
         <div
           class="symbol"
@@ -120,6 +135,19 @@ const PeriodBar: Component<PeriodBarProps> = props => {
         </svg>
         <span>{i18n('indicator', props.locale)}</span>
       </div>
+      <Show when={props.liquidationDays}>
+        <label class="liquidation-window" title="Liquidation heatmap rolling window">
+          Liq
+          <select aria-label="Liquidation heatmap rolling window"
+            value={String(props.liquidationDays)}
+            onChange={event => props.onLiquidationWindow(Number(event.currentTarget.value))}>
+            {liquidationWindows.map(option => <option value={String(option.days)}>{option.label}</option>)}
+            <Show when={!liquidationWindows.some(option => option.days === props.liquidationDays)}>
+              <option value={String(props.liquidationDays)}>{props.liquidationDays} days</option>
+            </Show>
+          </select>
+        </label>
+      </Show>
       <Show when={props.onTradeMarkersToggle}>
         <div
           class={`item tools ${props.tradeMarkersVisible !== false ? '' : 'dimmed'}`}
