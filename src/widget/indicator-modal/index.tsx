@@ -58,9 +58,11 @@ const IndicatorModal: Component<IndicatorModalProps> = props => {
       <List
         class="klinecharts-pro-indicator-modal-list">
         <li class="title">{i18n('moc_indicator', props.locale)}</li>
+        {mainRow('MOC_SIGNALS')}
         {mainRow('LIQUIDITY')}
         {mainRow('LIQUIDATION')}
         {subRow('CVD')}
+        {subRow('RSI_DIV')}
         <li class="title">{i18n('main_indicator', props.locale)}</li>
         {['MA', 'EMA', 'SMA', 'BOLL', 'SAR', 'BBI', 'GUPPY'].map(mainRow)}
         <li class="title">{i18n('sub_indicator', props.locale)}</li>

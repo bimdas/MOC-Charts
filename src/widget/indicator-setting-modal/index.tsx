@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Component, createSignal } from 'solid-js'
+import { Component, createSignal, Show } from 'solid-js'
 
 import { utils } from 'klinecharts'
 
@@ -21,9 +21,11 @@ import { Modal, Input } from '../../component'
 import i18n from '../../i18n'
 
 import data from './data'
+import { pivotStudy } from '../../pivotRadius'
 import { liquidationWindows } from '../../liquidationWindow'
 
 export interface IndicatorSettingModalProps {
+  minutes: number
   locale: string
   params: { indicatorName: string, paneId: string, calcParams: any[] }
   onClose: () => void
@@ -32,6 +34,7 @@ export interface IndicatorSettingModalProps {
 
 const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
   const [calcParams, setCalcParams] = createSignal(utils.clone(props.params.calcParams))
+  const changeCvd = (i: number, value: number) => setCalcParams(params => params.map((p, j) => i === j ? value : p))
   const [customWindow, setCustomWindow] = createSignal(!liquidationWindows.some(p => p.days === Number(calcParams()[2])))
 
   const getConfig: (name: string) => any[] = (name: string) => {
@@ -41,9 +44,9 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
 
   return (
     <Modal
-      class={['GUPPY', 'CVD'].includes(props.params.indicatorName) ? 'klinecharts-pro-scrollable-indicator-modal' : undefined}
+      class={['GUPPY', 'CVD', 'RSI_DIV'].includes(props.params.indicatorName) ? 'klinecharts-pro-scrollable-indicator-modal' : undefined}
       title={props.params.indicatorName === 'STOCH_RSI' ? i18n('stoch_rsi', props.locale) : props.params.indicatorName}
-      width={['GUPPY', 'CVD'].includes(props.params.indicatorName) ? 390 : 360}
+      width={['GUPPY', 'CVD', 'RSI_DIV'].includes(props.params.indicatorName) ? 390 : 360}
       buttons={[
         {
           type: 'confirm',
@@ -53,7 +56,7 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
             const params: any[] = []
             utils.clone(calcParams()).forEach((param: any, i: number) => {
               if (!utils.isValid(param) || param === '') {
-                if ('default' in config[i]) {
+                if (config[i] && 'default' in config[i]) {
                   params.push(config[i]['default'])
                 }
               } else {
@@ -66,7 +69,7 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
         }
       ]}
       onClose={props.onClose}>
-      <div class={`klinecharts-pro-indicator-setting-modal-content${['GUPPY', 'CVD'].includes(props.params.indicatorName) ? ' guppy-settings' : ''}`}>
+      <div class={`klinecharts-pro-indicator-setting-modal-content${['GUPPY', 'CVD', 'RSI_DIV'].includes(props.params.indicatorName) ? ' guppy-settings' : ''}`}>
         {
           getConfig(props.params.indicatorName).map((d, i) => {
             const label = i18n(d.paramNameKey, props.locale)
@@ -74,8 +77,50 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
 
             return (
               <>
+                <Show when={d.paramNameKey === 'cvd_reset'}>
+                  <span>Calculation</span>
+                  <select class="indicator-setting-select" aria-label="Calculation" value={String(calcParams()[12] ?? 0)}
+                    onChange={event => changeCvd(12, Number(event.currentTarget.value))}>
+                    <option value="0">Standard</option><option value="1">Adjusted</option>
+                  </select>
+                  <Show when={Number(calcParams()[12]) === 1}>
+                    <span>Lookback (days)</span>
+                    <Input value={calcParams()[13]} min={1} max={90} precision={0} onChange={v => changeCvd(13,Number(v)||30)}/>
+                    <span>CVD EMA length</span>
+                    <Input value={calcParams()[14]} min={1} max={100} precision={0} onChange={v => changeCvd(14,Number(v)||5)}/>
+                    <small style={{'grid-column':'1 / -1','line-height':1.4,opacity:0.8}}>Subtracts typical signed flow using preceding bars. EMA 1 disables smoothing. Short timeframes require more history.</small>
+                  </Show>
+                  <span>Divergence direction</span>
+                  <select class="indicator-setting-select" aria-label="Divergence direction" value={String(calcParams()[15] ?? 0)}
+                    onChange={event => changeCvd(15, Number(event.currentTarget.value))}>
+                    <option value="0">Regular</option><option value="1">Inverse</option>
+                  </select>
+                  <button type="button" style={{'grid-column':'1 / -1',background:'transparent',color:'#81beff',border:'1px solid #365277','border-radius':'5px',padding:'7px',cursor:'pointer'}}
+                    onClick={() => setCalcParams(p => ['weekly',5,30,1,0,1,...p.slice(6,10),0,0,1,30,5,1])}>Load Study 07 settings (4H)</button>
+                  <small style={{'grid-column':'1 / -1','line-height':1.4,opacity:0.8}}>Use a 4H chart for Study 07. Inverse flips divergence colours, alerts and enabled bias votes. No orders are placed.</small>
+                </Show>
+                <Show when={d.paramNameKey === 'cvd_opt0'}>
+                  <span>Auto pivot by timeframe</span>
+                  <input type="checkbox" aria-label="Auto pivot by timeframe" checked={Number(calcParams()[10]) === 1}
+                    onChange={event => setCalcParams(params => params.map((p, index) => index === 10 ? Number(event.currentTarget.checked) : p))}/>
+                  <span>Early divergence</span>
+                  <select class="indicator-setting-select" aria-label="Early divergence"
+                    value={String(calcParams()[11] ?? 0)}
+                    onChange={event => setCalcParams(params => params.map((p, index) => index === 11 ? Number(event.currentTarget.value) : p))}>
+                    <option value="0">Off</option>
+                    <option value="1">At candle close</option>
+                    <option value="2">After 1 bar</option>
+                  </select>
+                  <Show when={Number(calcParams()[11]) > 0}>
+                    <small style={{ 'grid-column': '1 / -1', opacity: 0.8, 'line-height': 1.4 }}>
+                      Dotted previews can disappear. Alerts and gold badges wait for confirmation.
+                    </small>
+                  </Show>
+                </Show>
                 <span>{label}</span>
-                {d.paramNameKey === 'liq_window' ? (
+                {d.paramNameKey === 'cvd_opt0' && Number(calcParams()[10]) === 1 && pivotStudy[props.minutes]?.[0] ? (
+                  <strong>{pivotStudy[props.minutes]?.[0]} (Auto)</strong>
+                ) : d.paramNameKey === 'liq_window' ? (
                   <div>
                     <select class="indicator-setting-select" aria-label={label}
                       value={customWindow() ? 'custom' : String(calcParams()[i])}
@@ -110,7 +155,7 @@ const IndicatorSettingModal: Component<IndicatorSettingModalProps> = props => {
                   />
                 ) : (
                   <Input
-                    style={{ width: ['GUPPY', 'CVD'].includes(props.params.indicatorName) ? '80px' : '200px' }}
+                    style={{ width: ['GUPPY', 'CVD', 'RSI_DIV'].includes(props.params.indicatorName) ? '80px' : '200px' }}
                     value={calcParams()[i] ?? ''}
                     precision={d.precision}
                     min={d.min}

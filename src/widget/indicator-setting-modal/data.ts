@@ -77,6 +77,12 @@ export default {
     ] },
     { paramNameKey: 'liq_sweeps', toggle: true, default: 1 }
   ],
+  MOC_SIGNALS: [
+    { paramNameKey: 'moc_grade', toggle: true, default: 0 },
+    { paramNameKey: 'moc_lines', toggle: true, default: 1 },
+    { paramNameKey: 'moc_result', toggle: true, default: 1 },
+    { paramNameKey: 'moc_checklist', toggle: true, default: 1 }
+  ],
   LIQUIDITY: [
     { paramNameKey: 'heat_opacity', precision: 0, min: 1, max: 100, default: 78 },
     { paramNameKey: 'heat_floor', precision: 0, min: 0, default: 0 },
@@ -133,9 +139,23 @@ export default {
     { paramNameKey: 'RSI4', precision: 0, min: 1, styleKey: 'lines[3].color' },
     { paramNameKey: 'RSI5', precision: 0, min: 1, styleKey: 'lines[4].color' }
   ],
+  RSI_DIV: [
+    { paramNameKey: 'stoch_rsi_length_rsi', precision: 0, min: 2, max: 200, default: 14 },
+    { paramNameKey: 'cvd_opt0', precision: 0, min: 1, max: 12, default: 3 },
+    { paramNameKey: 'cvd_opt1', precision: 0, min: 2, max: 500, default: 60 },
+    { paramNameKey: 'cvd_opt2', toggle: true, default: 1 },
+    { paramNameKey: 'cvd_opt3', toggle: true, default: 1 },
+    { paramNameKey: 'rsi_price', toggle: true, default: 1 },
+    { paramNameKey: 'rsi_pane', toggle: true, default: 1 },
+    { paramNameKey: 'rsi_match', toggle: true, default: 1 },
+    { paramNameKey: 'rsi_alert', toggle: true, default: 0 },
+    { paramNameKey: 'rsi_both', toggle: true, default: 0 }
+  ],
   CVD: [
     { paramNameKey: 'cvd_reset', default: 'auto', options: [
       { value: 'auto', label: 'cvd_auto' },
+      { value: 'daily', label: 'cvd_daily' },
+      { value: 'weekly', label: 'cvd_weekly' },
       { value: 'continuous', label: 'cvd_continuous' }
     ] },
     { paramNameKey: 'cvd_opt0', precision: 0, min: 1, max: 12, default: 3 },

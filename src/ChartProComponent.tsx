@@ -98,11 +98,25 @@ function createIndicator(widget: Nullable<Chart>, indicatorName: string, isStack
 
   const createTooltipDataSource = indicator.createTooltipDataSource
   let scaleParams: Array<number | string> | undefined
+  if (indicatorName === 'MOC_SIGNALS') {
+    try {
+      const saved = JSON.parse(localStorage.getItem('moc.signals.v1') ?? 'null')
+      if (Array.isArray(saved) && saved.length === 4 && saved.every(v => v === 0 || v === 1)) scaleParams = saved
+    } catch { /* Use defaults */ }
+  }
+  if (indicatorName === 'RSI_DIV') {
+    try {
+      const saved = JSON.parse(localStorage.getItem('moc.rsi.div.v1') ?? 'null')
+      if (Array.isArray(saved) && saved.length >= 10 && saved.length < indicator.calcParams.length) saved.push(...indicator.calcParams.slice(saved.length))
+      if (Array.isArray(saved) && saved.length === indicator.calcParams.length && saved.every(Number.isFinite)) scaleParams = saved
+    } catch { /* Use defaults */ }
+  }
   if (indicatorName === 'CVD') {
     try {
       const saved = JSON.parse(localStorage.getItem('moc.cvd.v1') ?? 'null')
+      if (Array.isArray(saved) && saved.length >= 10 && saved.length < indicator.calcParams.length) saved.push(...indicator.calcParams.slice(saved.length))
       if (Array.isArray(saved) && saved.length === indicator.calcParams.length &&
-        ['auto', 'continuous'].includes(saved[0]) && saved.slice(1).every(Number.isFinite)) scaleParams = saved
+        ['auto', 'continuous', 'weekly', 'daily'].includes(saved[0]) && saved.slice(1).every(Number.isFinite)) scaleParams = saved
     } catch { /* Defaults when storage is unavailable */ }
   }
   if (indicatorName === 'LIQUIDATION') {
@@ -125,7 +139,7 @@ function createIndicator(widget: Nullable<Chart>, indicatorName: string, isStack
       // KLineCharts keeps its generated title and legends when these fields are omitted.
       return {
         ...tooltip,
-        ...(indicatorName === 'CVD' ? { calcParamsText: '' } : {}),
+        ...(indicatorName === 'RSI_DIV' ? { calcParamsText: '(' + params.indicator.calcParams[0] + ')' } : indicatorName === 'CVD' ? { calcParamsText: '' } : {}),
         features: features.map(feature => feature.id === 'toggle-visibility'
           ? { ...feature, content: { family: 'icomoon', code: params.indicator.visible ? '\ue903' : '\ue901' } }
           : feature)
@@ -1190,6 +1204,7 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
       </Show>
       <Show when={indicatorSettingModalParams().visible}>
         <IndicatorSettingModal
+          minutes={period().multiplier * (period().timespan === 'minute' ? 1 : period().timespan === 'hour' ? 60 : 1440)}
           locale={props.locale}
           params={indicatorSettingModalParams()}
           onClose={() => { setIndicatorSettingModalParams({ visible: false, indicatorName: '', paneId: '', calcParams: [] }) }}
@@ -1200,6 +1215,13 @@ const ChartProComponent: Component<ChartProComponentProps> = props => {
               params[3] = Number(params[3]) === 1 ? 1 : 0
               try { localStorage.setItem('moc_liquidation_sweeps', String(params[4])) } catch { /* Session only */ }
               try { localStorage.setItem(liquidationScaleKey, String(params[3])) } catch { /* Session only. */ }
+            }
+            if (modalParams.indicatorName === 'MOC_SIGNALS') {
+              try { localStorage.setItem('moc.signals.v1', JSON.stringify(params.map(Number))) } catch { /* Session only */ }
+            }
+            if (modalParams.indicatorName === 'RSI_DIV') {
+              for (let i = 0; i < params.length; i++) params[i] = Number(params[i])
+              try { localStorage.setItem('moc.rsi.div.v1', JSON.stringify(params)) } catch { /* Session only */ }
             }
             if (modalParams.indicatorName === 'CVD') {
               for (let i = 1; i < params.length; i++) params[i] = Number(params[i])
